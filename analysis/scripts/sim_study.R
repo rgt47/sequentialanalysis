@@ -27,6 +27,23 @@ exact_oc <- function(k, n_max, delta, sigma = 1, alpha = 0.05,
   bnd <- compute_boundaries(k, n_max, alpha = alpha)
   look_n <- look_schedule(k, n_max)
   b <- bnd$z_upper
+  # A single look needs no integration, and gsprob() stops with
+  # 'non-conformable arrays' for k = 1 in gsDesign 3.9.0, the version
+  # pinned in renv.lock. There is no interim look, so `overrun` does
+  # not change the expected sample size.
+  if (k == 1) {
+    drift <- delta / (sigma * sqrt(2)) * sqrt(n_max)
+    lower <- pnorm(-b - drift)
+    return(tibble(
+      k = k,
+      n_max = n_max,
+      delta = delta,
+      overrun = overrun,
+      reject = pnorm(-b + drift) + lower,
+      reject_lower = lower,
+      expected_n = n_max
+    ))
+  }
   p <- gsDesign:::gsprob(
     theta = delta / (sigma * sqrt(2)), I = look_n,
     a = -b, b = b, r = r, overrun = overrun
