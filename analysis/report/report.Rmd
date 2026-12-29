@@ -1,1737 +1,673 @@
 ---
-title: "Fully Sequential Analysis Revisited:
-  A Contemporary Reassessment of Continuous Monitoring
-  in Clinical Trials"
+title: "Continuous Exact Monitoring of the Logrank Test, with a
+  Comparison to Bayesian Monitoring"
 author: "Ronald G. Thomas, Ph.D.\\thanks{Wertheim School of Public Health, UCSD; ORCID: 0000-0003-1686-4965}"
 date: '`r format(Sys.Date(), "%B %d, %Y")`'
 abstract: |
-  Fully sequential analysis tests the data after every
-  response. Group sequential methods with few looks
-  replaced it from the late 1970s. This paper asks
-  whether modern computing and the alpha spending
-  function justify more frequent monitoring. We compare a
-  fixed design with O'Brien-Fleming spending designs
-  using 3 to 50 looks or one per pair. The trial has two
-  arms and a normal outcome with known variance. By exact
-  calculation, type I error stays at 0.05 for every
-  number of looks. In a trial sized for 90 percent power,
-  one look per pair cuts expected sample size by about a
-  third. Power falls by about 1.5 percentage points.
-  Twenty looks capture most of this gain. A response lag
-  reduces the gain. These results largely agree with
-  known theory. We suggest about 20 looks as a default
-  for trials with fast responses.
+  A trial that can stop after any event, for benefit or for lack of
+  benefit, is the ideal that sequential analysis began with. Most trials
+  plan a few interim analyses and use large-sample boundaries. We ask
+  whether continuous monitoring can be based on exact probabilities, and
+  how it compares with Bayesian monitoring. We give a recursion for the
+  logrank score that evaluates a stopping rule after every event. It
+  brackets the type I error between two computed bounds. It assumes
+  that all patients are followed on one time scale. For a trial of 91
+  events the design takes less than one second. We compare an alpha
+  spending boundary with Bayesian rules under the same exact
+  distribution. A posterior threshold of 0.99 with a flat prior gives a
+  one-sided type I error of 0.078 instead of 0.025. After calibration to
+  equal error and power, a skeptical prior needs fewer events on
+  average than alpha spending at the design hazard ratio of 0.5. It
+  needs more when the effect is absent or weak, and a larger maximum.
+  Looking after every event saves about one event on average over 20
+  looks. The large-sample boundary was already accurate to within 0.0022.
 output:
   bookdown::pdf_document2:
     latex_engine: xelatex
-    toc: true
-    toc_depth: 2
+    toc: false
     number_sections: true
     keep_tex: true
-    highlight: tango
 fontsize: 11pt
 linestretch: 1.1
 geometry: 'left=3cm,right=3cm,top=2.5cm,bottom=2.5cm'
-bibliography: references.bib
+bibliography: [references.bib, draft-recent-trials.bib, continuous-exact.bib]
 csl: statistics-in-medicine.csl
 link-citations: true
 header-includes:
   - \usepackage{amsmath}
-  - \usepackage{amssymb}
   - \usepackage{booktabs}
-  - \usepackage{longtable}
   - \usepackage{float}
+  - \usepackage[table]{xcolor}
   - \usepackage[mathlines]{lineno}
   - \linenumbers
-  - \usepackage{graphicx}
-  - \usepackage{caption}
-knit: (function(input, ...) { d <- dirname(input); while (!file.exists(file.path(d, 'tools', 'stamp-render.R')) && d != dirname(d)) d <- dirname(d); source(file.path(d, 'tools', 'stamp-render.R'))$value(input) })
 ---
 
-```{r setup, include=FALSE}
-knitr::opts_chunk$set(
-  echo = FALSE,
-  message = FALSE,
-  warning = FALSE,
-  fig.width = 6,
-  fig.height = 4,
-  out.width = "90%",
-  fig.align = "center"
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+  fig.width = 6.2, fig.height = 3.4)
+library(dplyr)
+library(ggplot2)
+root <- rprojroot::find_root(rprojroot::has_file('DESCRIPTION'))
+stage <- function(s) {
+  readRDS(file.path(root, 'analysis', 'data', 'derived_data',
+    paste0('exact_logrank_', s, '.rds')))
+}
+des <- stage('design')
+same <- des$same_max
+matched <- stage('matched')
+normal <- stage('normal')
+sims <- stage('sims')
+stag <- stage('staggered')
+timing <- stage('timing')
+labels <- c(
+  fixed = 'One analysis', spend5 = 'Alpha spending, 5 looks',
+  spend20 = 'Alpha spending, 20 looks',
+  spend_all = 'Alpha spending, every event',
+  flat99 = 'Flat prior, 0.99', flat99_min20 = 'Flat prior, 0.99, from event 20',
+  flat_cal = 'Flat prior, calibrated',
+  skep99 = 'Skeptical prior, 0.99',
+  skep99_min20 = 'Skeptical prior, 0.99, from event 20',
+  skep_cal = 'Skeptical prior, calibrated',
+  skep_cal20 = 'Skeptical prior, calibrated, 20 looks'
 )
-derived_dir <- here::here("analysis", "data", "derived_data")
-# Exact operating characteristics; written by
-# analysis/scripts/run_all_simulations.R (see Reproducibility).
-exact_res <- readRDS(file.path(derived_dir, "exact_results.rds"))
-ex_get <- function(k, n_max, delta, col = "reject",
-                   overrun = 0, tab = exact_res$oc) {
-  out <- tab[[col]][tab$k == k & tab$n_max == n_max &
-    tab$delta == delta & tab$overrun == overrun]
-  stopifnot(length(out) == 1)
-  out
+get <- function(tbl, col, r, hr = 0.5, sc = '1:1', fu = FALSE) {
+  x <- tbl[tbl$rule == r & tbl$hr == hr & tbl$scenario == sc &
+    tbl$futility == fu, ][[col]]
+  stopifnot(length(x) == 1)
+  x
 }
-ex_infl <- function(k) {
-  exact_res$inflation$inflation[exact_res$inflation$k == k]
-}
+f1 <- function(x) sprintf('%.1f', x)
+f3 <- function(x) sprintf('%.3f', x)
+f4 <- function(x) sprintf('%.4f', x)
+# The abstract cannot use inline code, so its numbers are checked here.
+stopifnot(
+  des$alloc$d_fixed[1] == 91,
+  f3(get(same, 'error_hi', 'flat99')) == '0.078',
+  get(matched, 'events', 'skep_cal') < get(matched, 'events', 'spend_all'),
+  get(matched, 'd_max', 'skep_cal') > get(matched, 'd_max', 'spend_all'),
+  timing$seconds[timing$events == 100] < 1,
+  max(abs(normal$error - 0.025)) < 0.0022,
+  get(matched, 'events', 'skep_cal', hr = 1) >
+    get(matched, 'events', 'spend_all', hr = 1),
+  round(get(matched, 'events', 'spend20') -
+    get(matched, 'events', 'spend_all')) == 1
+)
 ```
 
 # Introduction
 
-We begin with one of the oldest problems in sequential
-statistics. The problem is how to monitor accumulating
-data in a clinical trial, and possibly stop the study
-before all planned observations have been collected.
-@wald1945sequential laid the theoretical foundations.
-He introduced the sequential probability ratio test
-(SPRT) for testing simple hypotheses under continuous
-monitoring. Wald showed that the SPRT is optimal in a
-precise sense. Among all tests with the same type I and
-type II error rates, it minimizes the expected sample
-size [@wald1947sequential]. This result established a
-strong intellectual framework. That is, suppose one can
-evaluate the accumulating evidence after every single
-observation. Then one can, on average, reach a decision
-with fewer subjects than any fixed-sample design would
-require.
+A clinical trial accumulates data over time, and the question of when to stop
+arises throughout. The ideal is a trial that can stop as soon as the evidence
+is sufficient, for benefit or for lack of benefit. A rule that may stop after
+any event includes every rule with fewer looks as a special case. The best
+rule with continuous monitoring therefore cannot be worse than the best rule
+with five looks, whatever criterion is used.
 
-## Armitage and Sequential Medical Trials
+Practice has moved away from this ideal and then partly back toward it. We
+begin with Armitage's sequential trials and the group sequential methods that
+replaced them. We then discuss alpha spending, exact methods and Bayesian
+monitoring. The last part of this section states what the present paper adds.
 
-@armitage1975sequential championed the application of
-Wald's ideas to medical research. His monograph
-*Sequential Medical Trials* became the standard
-reference for what we now call fully sequential
-analysis. In Armitage's framework, the test statistic
-is recalculated each time a new patient response
-becomes available. The result is then compared against
-pre-specified stopping boundaries. If the statistic
-crosses the upper boundary, the trial stops with
-evidence of a treatment effect. If it crosses the lower
-boundary, the trial stops for futility or for evidence
-of harm. Armitage also developed restricted sequential
-procedures that imposed a maximum sample size. This
-addressed a theoretical concern about the open SPRT.
-Under certain parameter configurations, the open SPRT
-could run indefinitely [@armitage1969sequential].
+## Armitage and sequential medical trials
 
-The appeal of this approach is easy to see. With
-continuous evaluation of the evidence, one could expect
-to enroll substantially fewer patients than a
-fixed-sample design when the true treatment effect was
-large. @armitage1991interim later reflected on the
-evolution of interim analysis methods. He noted both
-the strengths and the practical limitations that
-eventually led the field toward other approaches.
+The theory of sequential testing began with Wald [@wald1945sequential]. His
+sequential probability ratio test evaluates the evidence after every
+observation. Among all tests of two simple hypotheses with the same error
+rates, it has the smallest expected sample size under each hypothesis
+[@wald1947sequential].
 
-## The group sequential revolution
+Armitage brought these ideas to medical research. His monograph *Sequential
+Medical Trials* [@armitage1975sequential] became the standard reference. In
+his designs the test statistic is recalculated each time a new response
+becomes available, often from a pair of patients. The result is compared with
+boundaries set in advance. The trial stops when a boundary is crossed. Wald's
+test has no upper limit on the sample size. Armitage therefore developed
+restricted procedures with a fixed maximum [@armitage1969sequential].
 
-Fully sequential procedures are theoretically elegant.
-However, practical considerations drove a fundamental
-shift in how clinical trials were monitored.
-@pocock1977group proposed the group sequential
-approach. In this approach the test statistic is
-evaluated only at a small number of pre-planned interim
-analyses. Each analysis is conducted after a group of
-patients has completed follow-up. Pocock derived
-critical boundaries that maintain the overall type I
-error rate across equally spaced interim looks with
-equal group sizes.
+Armitage also showed why such boundaries are needed. Armitage, McPherson and
+Rowe [@armitage1969repeated] studied the repeated use of an ordinary
+significance test on accumulating data. The probability of a false positive
+result rises with the number of tests. Every method discussed below is in part
+a response to this result.
 
-Shortly thereafter, @obrien1979multiple introduced
-another boundary shape, now universally known as the
-O'Brien-Fleming boundary. The Pocock boundary uses a
-constant critical value at each analysis. The
-O'Brien-Fleming boundary, by contrast, is extremely
-conservative at early interim analyses. It approaches
-the fixed-sample critical value only at the final
-analysis. This property proved highly attractive in
-practice. It preserves nearly all of the power of a
-fixed-sample design. At the same time, it still permits
-early termination when the treatment effect is
-overwhelming.
+Continuous monitoring has been used in randomized trials, although rarely. Fan
+et al. [@fan1999promethazine] compared promethazine with placebo in 101
+patients by a sequential analysis of pairs. The Multicenter Automatic
+Defibrillator Implantation Trial [@moss1996improved] is closer to our setting,
+because its primary outcome was survival. It used the triangular design
+developed by Whitehead and Stratton [@whitehead1983triangular]. The logrank
+statistic was monitored weekly for five years [@hall2008overrunning]. The
+trial stopped for benefit after 196 patients had been enrolled.
 
-@fleming1984designs further refined the group
-sequential framework with additional designs for group
-sequential tests. @wang1987approximately then gave a
-one-parameter family of boundaries. The family includes
-the Pocock and O'Brien-Fleming shapes as special cases
-and spans the range between them.
+## Group sequential methods
 
-## The alpha spending function
+Fully sequential designs did not become common practice. Armitage later
+reviewed the development of interim analysis and its practical limits
+[@armitage1991interim; @armitage2014evolution]. The reasons were largely
+logistical. Trials grew larger and were conducted at many sites, so data
+arrived at a coordinating center in groups. Many outcomes took months to
+observe. Data monitoring committees met on a schedule. Frequent recalculation
+of boundaries was also difficult with the computers of the time.
 
-A major theoretical advance ultimately bridged the gap
-between fully sequential and group sequential methods.
-This was the alpha spending function introduced by
-@lan1983discrete. The spending function approach does
-not require the number and timing of interim analyses
-to be fixed in advance. It specifies only the rate at
-which type I error probability is 'spent' as a function
-of the information fraction. This permits considerable
-flexibility. The number of interim analyses, the timing
-of each, and even the group sizes can vary without
-inflating the type I error rate. The condition is that
-the cumulative alpha spent at each analysis respects
-the pre-specified spending function.
+Pocock [@pocock1977group] proposed tests at a small number of planned
+analyses, each after a group of patients. His boundary uses the same critical
+value at every look. O'Brien and Fleming [@obrien1979multiple] proposed a
+boundary that is very strict early and close to the usual critical value at
+the end. It gives up little power relative to a single analysis. Wang and
+Tsiatis [@wang1987approximately] gave a family of boundaries that contains
+both. Jennison and Turnbull [@jennison2000group] give a full account.
 
-@demetsInterimAnalysisAlpha1994 provided a comprehensive
-exposition of the approach. They showed that Pocock-
-and O'Brien-Fleming-type boundaries can be recovered as
-special cases of particular spending functions. The
-Hwang-Shih-De Cani family of spending functions
-[@hwang1990group] offered a further parameterization.
-It covers a wide range of boundary shapes. These
-include shapes more conservative than O'Brien-Fleming
-and shapes more aggressive than Pocock.
+These designs keep most of the benefit of sequential analysis. Sébille and
+Bellissant [@sebille2000comparison; @sebille2003sequential] compared
+sequential and group sequential methods for comparative trials. Most of the
+reduction in expected sample size is obtained with a few looks
+[@jennison2000group]. The argument for continuous monitoring must therefore
+state how much more it gains. We report that quantity below.
 
-The spending function framework is directly relevant to
-the fully sequential paradigm. In principle, it can
-accommodate an arbitrarily large number of analyses,
-including the limiting case of continuous monitoring.
-@betensky1998continuous explicitly showed how to
-construct a continuous stopping boundary from an alpha
-spending function. This provided the mathematical
-machinery needed to implement fully sequential
-monitoring within the modern spending function
-framework. This result is central to our reassessment.
-It implies that fully sequential analysis with group
-size one is not a fundamentally different methodology
-from group sequential analysis. Rather, it is the
-limiting case of the same framework.
+## Alpha spending
 
-## The triangular test
+The first group sequential designs fixed the number and spacing of the looks.
+Lan and DeMets [@lan1983discrete] removed this restriction. Their spending
+function states how much of the type I error may be used by each point in the
+trial. Progress is measured by the fraction of the planned information. In a
+survival trial this is the fraction of the planned events. The number and
+timing of looks need not be set in advance, provided they do not depend on the
+observed treatment difference. DeMets and Lan
+[@demetsInterimAnalysisAlpha1994] described spending functions that
+approximate the Pocock and O'Brien-Fleming boundaries. Hwang et al.
+[@hwang1990group] gave a further family.
 
-@whitehead1983triangular pursued a parallel line of
-development. They proposed the triangular test. This
-sequential procedure allows stopping for both efficacy
-and futility. It maintains approximately optimal
-expected sample size properties. @whitehead1997design
-extended this into a comprehensive methodology for
-sequential clinical trials. This included the double
-triangular test for two-sided alternatives. The
-triangular test occupies a conceptual middle ground
-between fully sequential and group sequential methods.
-It permits frequent interim analyses, though not
-necessarily after every observation. It also provides
-natural boundaries for both directions of early
-stopping.
+A spending function sets no upper limit on the number of looks. Betensky
+[@betensky1998continuous] constructed a continuous stopping boundary from a
+spending function. A test after every response is thus the limiting case of a
+group sequential design and not a separate method. Continuous testing is
+already used in one field. In vaccine and drug safety surveillance, Silva and
+Kulldorff [@silva2015continuous] found that for any group sequential design
+there is a continuous design that is uniformly better.
 
-@armitage2014evolution gave a historical account of how
-methods for deciding when a trial should stop
-recruiting have evolved.
+## Exact methods
 
-## Why the field moved to group sequential methods
+Alpha spending boundaries usually rest on a large-sample normal approximation.
+The approximation is least certain early in a trial, when there are few
+events. Continuous monitoring adds many such looks.
 
-Several practical considerations explain why group
-sequential methods eclipsed the fully sequential
-approach. This happened despite the latter's
-theoretical efficiency advantages. We note that the
-reasons are largely logistical rather than statistical:
+Exact calculation removes the approximation, and it is not a new idea. Mehta
+et al. [@mehta1994sequential] computed exact permutation boundaries for group
+sequential trials, including trials with censored data. Heinze et al.
+[@heinze2003exact] gave an exact logrank test that conditions on the numbers
+at risk. Ter Schure et al. [@terschure2020logrank] gave a logrank test whose
+type I error is controlled at any stopping time, with no planned maximum. We
+do not claim that exact or continuous monitoring was previously impossible.
 
-1. Multi-center trials. Clinical trials grew larger
-   and were conducted across multiple sites. It then
-   became logistically infeasible to update and
-   evaluate the test statistic after every individual
-   response. Data had to be collected, cleaned, and
-   transmitted to a central coordinating center. That
-   process naturally imposed grouping.
+## Bayesian monitoring
 
-2. Delayed outcomes. The primary endpoint may require
-   weeks or months to ascertain (e.g., progression-free
-   survival, functional recovery scores). In that case,
-   continuous monitoring after each observation is not
-   meaningful. Many previously enrolled patients have
-   not yet contributed their outcomes.
+Bayesian monitoring developed from a different view of repeated testing.
+Cornfield [@cornfield1966sequential] argued from the likelihood principle that
+the evidence in the data does not depend on the stopping rule. On this view a
+posterior probability has the same meaning whether the data were examined once
+or many times. Continuous monitoring then needs no special justification. The
+frequency of false positive results over repeated trials is a separate
+question, and it does depend on the stopping rule.
 
-3. Data monitoring committees. Independent Data Safety
-   Monitoring Boards (DSMBs) were established as a
-   governance mechanism. They introduced a deliberative
-   human element. That element requires scheduled
-   meetings, not continuous algorithmic monitoring.
+Freedman and Spiegelhalter [@freedman1989comparison] compared Bayesian and
+group sequential boundaries. With a suitable prior the two could be quite
+similar. With Parmar [@freedman1994what] they later described skeptical priors,
+which are centered on no treatment effect, for monitoring trials. We use a
+prior of this kind.
 
-4. Computational limitations. In the 1970s and 1980s,
-   the computational burden of continuously updating
-   boundaries and test statistics was non-trivial.
-   Modern computing has largely eliminated this
-   constraint.
+Bayesian designs with continuous monitoring were developed mainly for phase II
+trials with one treatment group. Thall and Simon [@thall1994practical] used
+the posterior probability that a new treatment improves on the standard.
+Thall, Simon and Estey [@thall1995sequential] extended the approach to several
+outcomes, including adverse events. Lee and Liu [@lee2008predictive] based
+stopping on the predictive probability of success at the end of the trial.
+Johnson and Cook [@johnson2009bayesian] used Bayesian hypothesis tests. Yin et
+al. [@yin2012phase] applied predictive probability to randomized phase II
+trials. For time-to-event outcomes, Zhu et al. [@zhu2019bayesian] combined
+Bayes factors with alpha spending.
 
-5. Regulatory practice. Regulatory agencies became
-   accustomed to reviewing trial designs with a small
-   number of planned interim analyses. Guidance
-   documents reflected this norm.
+Large randomized trials now use Bayesian rules with repeated looks. The ASTIN
+trial in acute stroke reassessed the dose response continuously and stopped
+early for futility [@krams2003astin]. A trial of heparin in patients with
+Covid-19 evaluated rules for superiority and futility every month
+[@attacc2021heparin]. GBM AGILE applies its futility rule monthly
+[@wen2026gbmagile]. SNAP plans an analysis each time another 500 patients
+complete 90 days of follow-up [@mahar2023snap]. In a search that was not
+systematic, we found no recent randomized trial that applied an alpha spending
+boundary for efficacy after every response.
 
-## Comparison of fully sequential and group sequential approaches
-
-@sebille2000comparison conducted a direct comparison of
-four sequential methods. These were the SPRT, the
-triangular test, and one-parameter boundaries alongside
-Pocock and O'Brien-Fleming group sequential boundaries.
-They evaluated operating characteristics including
-expected sample size, power, and type I error control.
-@sebille2003sequential provided a more comprehensive
-review contrasting strictly sequential methods with
-group sequential designs. They concluded that the
-practical complexity of fully sequential methods
-partially offsets their theoretical sample size
-savings.
-
-@lai1980sequential established that certain sequential
-stopping rules are asymptotically optimal from both
-Bayesian and frequentist perspectives. This provides
-theoretical justification for continuous monitoring
-when it is feasible. @xiong1996continuous extended the
-sequential conditional probability ratio test (SCPRT)
-framework. The extension accommodates both continuous
-and group sequential monitoring within a unified
-approach. This further shows that the boundary between
-these paradigms is more fluid than the dichotomy might
-suggest.
-
-## Post-estimation challenges
-
-Sequential analysis has a well-known complication,
-whether it is fully sequential or group sequential.
-Naive maximum likelihood estimates obtained at the
-stopping time are biased.
-@emersonParameterEstimationFollowing1990 investigated
-parameter estimation following group sequential tests.
-They proposed orderings of the sample space that yield
-improved point estimates and confidence intervals.
-These estimation challenges are shared by both
-paradigms. We note, however, that the bias can be more
-pronounced under continuous monitoring. The reason is
-that the test statistic is evaluated at a
-boundary-crossing point that is, by construction,
-extreme.
-
-## Modern extensions: longitudinal and adaptive designs
-
-Recent work has extended group sequential methods to
-richer data structures.
-@jeffriesLongitudinalClinicalTrials2015 considered
-longitudinal trials with adaptive choice of follow-up
-time. @jeffriesDetectingTreatmentDifferences2018
-incorporated covariate adjustment in group sequential
-longitudinal studies.
-@jeffriesEvaluatingTreatmentEffects2023 further
-generalized these methods to multivariate longitudinal
-endpoints. These developments are relevant. They show
-the continuing evolution of group sequential
-methodology toward greater flexibility. They do not,
-however, address whether reducing the group size to
-one offers additional advantages.
-
-The broader adaptive design literature has focused
-primarily on sample size re-estimation, treatment
-selection, and enrichment designs. This literature is
-codified in @wassmer2016group. It is implemented in
-software such as rpact [@wassmer2023rpact] and gsDesign
-[@anderson2022gsdesign]. These adaptations presuppose a
-group sequential monitoring structure.
-
-## Safety surveillance: a revival of continuous monitoring
-
-Post-market safety surveillance is one domain in which
-fully sequential, or near-fully sequential, monitoring
-has seen a genuine revival. @silva2015continuous
-compared continuous and group sequential analysis for
-post-market drug and vaccine safety surveillance. They
-showed that for any group sequential design there is a
-continuous design that is uniformly better. They
-concluded that surveillance should test each time new
-data arrive. Their setting is a Poisson model with a
-flat boundary on the log likelihood ratio scale. In
-this setting, the
-practical constraints that drove the original move to
-group sequential methods are less binding. Data are
-collected electronically in real time. The 'outcome'
-(an adverse event) is typically ascertained quickly.
-The monitoring is algorithmic rather than
-committee-based. This application shows that the fully
-sequential paradigm retains practical value in some
-settings. These are settings where its original
-advantages, minimal expected sample size and rapid
-detection, can be realized.
+Two results connect the Bayesian and frequentist approaches. Emerson et al.
+[@emerson2007frequentist] noted that a stopping rule defined on one scale
+implies a rule on every other scale. A posterior threshold is therefore also a
+boundary for the test statistic, and its error rates can be calculated. Ryan
+et al. [@ryan2020adjust] found in two case studies that interim analyses for
+efficacy, without adjustment, increased the type I error of Bayesian designs.
 
 ## Present study
 
-We examine whether the fully sequential approach merits
-reassessment for contemporary clinical trials beyond
-safety surveillance. In this approach the stopping
-boundary is evaluated after each new response. In our
-two-arm simulation this means one look per enrolled
-treated-control pair. The question is motivated by
-three developments since the 1970s:
-
-1. Modern computing eliminates the historical
-   computational barrier to continuous monitoring.
-2. The alpha spending function framework
-   [@lan1983discrete; @demetsInterimAnalysisAlpha1994]
-   provides a rigorous theoretical foundation for
-   continuous monitoring that controls type I error.
-3. Electronic data capture and real-time data
-   pipelines have reduced the logistical barriers
-   to rapid data aggregation.
-
-We investigate the operating characteristics of a
-fully sequential design (group size one, alpha
-spending function boundaries). We compare it with
-standard group sequential designs with three to five
-interim analyses. We focus on expected sample size,
-power, and the practical trade-offs involved. The
-main-body comparison (fixed versus K = 3, 5 versus
-fully sequential) largely reproduces a known result.
-That result was already established by
-@sebille2000comparison, @sebille2003sequential, and
-@jennison2000group (Chapter 7). It states that most of
-the efficiency gain of sequential monitoring is
-captured by a handful of looks. The Appendix extends
-the comparison to a grid of K between 5 and N. It
-shows where the returns in expected sample size
-diminish. This pattern is, at least in part, already
-known from the optimal-design and textbook literature
-[@eales1992improved; @jennison2000group]. What we add is
-an exact calculation of power, expected sample size,
-and maximum-sample-size inflation over that grid. We
-also add a simple delayed-response calculation. On that
-basis we discuss high-frequency monitoring (K = 20 to
-50) as a practical middle ground. Readers mainly
-interested in that contribution can proceed directly
-to the Appendix. They may do so after the Methods and
-headline Results below.
+We have not found an exact comparison of alpha spending and Bayesian
+monitoring for the logrank test with a look after every event. This paper
+makes that comparison. We first describe an exact recursion for the logrank
+score under a stopping rule for efficacy and futility. We then place an alpha
+spending rule and several Bayesian rules on the same scale. One calculation
+gives the properties of each. We close with the conditions under which the
+calculation is exact, which are restrictive.
 
 # Methods
 
-## ADEMP structure
+## The statistic and its distribution
 
-Following Morris, White, and Crowther
-[-@morris2019using], we report the simulation under the
-ADEMP framework.
+Let $n_C$ and $n_T$ patients be assigned to control and treatment. All are
+followed from the same time origin, and no patient is censored before the
+last analysis. Suppose $a$ of the first $d - 1$ events were in the control
+group. The numbers at risk just before event $d$ are then $r_C = n_C - a$
+and $r_T = n_T - (d - 1 - a)$. Let $\theta$ be the hazard ratio of treatment
+to control. Under proportional hazards without ties, event $d$ is a control
+event with probability
 
-- Aims. Compare the operating characteristics of fixed-sample,
-  group-sequential (K = 3, 5), and fully sequential designs. All
-  use Lan-DeMets O'Brien-Fleming spending, across a range of true
-  treatment effects.
-- Data-generating mechanism. Two-arm continuous outcome with
-  known variance. We use $n_{\max} = 200$ per arm in the main
-  grid. We use $n_{\max} = 85$ per arm in the power-calibrated
-  sensitivity scenario (Results).
-- Estimands. (i) The binary rejection decision at
-  $\alpha = 0.05$; (ii) expected sample size at stopping; (iii) the
-  naive MLE at stop, which exhibits early-stopping bias.
-- Methods. Fixed design; group-sequential with K = 3, 5; fully
-  sequential (K = n_max) in the main grid (Results). The finer
-  K = 3, 5, 10, 20, 50, n_max grid is run only at $\delta = 0.5$.
-  It is run in both the appendix's overpowered scenario
-  ($n_{\max} = 200$) and its power-calibrated companion
-  ($n_{\max} = 85$).
-- Performance measures. Rejection rate, mean and median N at
-  stop, naive bias, and RMSE of the naive MLE. Each is reported
-  with its Monte Carlo SE per Morris Table 6. For rejection-rate
-  MCSE $\leq 1.1$ pp at $p = 0.5$, $n_{\mathrm{rep}} \geq 2{,}066$;
-  $n_{\mathrm{rep}} = 2{,}000$ gives MCSE $\approx 1.12$ pp.
-  Differences in power between designs are often smaller than
-  this. We therefore also compute rejection probabilities and
-  expected sample sizes exactly, by numerical integration
-  (Section 'Exact calculation' below). The simulation is kept
-  for the naive estimator's bias and RMSE, which the exact
-  calculation does not give.
+\begin{equation}
+p_d = \frac{r_C}{r_C + \theta\, r_T} .
+(\#eq:step)
+\end{equation}
 
-## Design framework
+This holds for any common shape of the hazard. Let $X_d = 1$ for a control
+event and 0 otherwise. The logrank score after $d$ events is
 
-We consider a two-arm parallel randomized trial with a
-continuous primary endpoint and known variance. Under
-the null hypothesis $H_0: \delta = 0$ and the
-alternative $H_1: \delta = \delta_1$, we compare the
-following monitoring strategies:
+\begin{equation}
+U_d = \sum_{i=1}^{d} \left( X_i - \frac{r_{C,i}}{r_{C,i} + r_{T,i}} \right) .
+(\#eq:score)
+\end{equation}
 
-1. Fixed-sample design: No interim analysis;
-   enroll $N$ subjects and analyze once.
-2. Group sequential design (K = 3): Three equally
-   spaced interim analyses with O'Brien-Fleming-type
-   alpha spending.
-3. Group sequential design (K = 5): Five equally
-   spaced interim analyses with O'Brien-Fleming-type
-   alpha spending.
-4. Fully sequential design (K = N): Evaluate the
-   boundary after each enrolled treated-control pair,
-   that is, at $n = 1, 2, \ldots, N$ pairs. Use the
-   Lan-DeMets alpha spending function corresponding
-   to O'Brien-Fleming boundaries.
+Large values favor treatment. We test $\theta = 1$ against $\theta < 1$ at
+the one-sided level 0.025.
 
-For K < N the looks fall at $n_j = \mathrm{round}(jN/K)$
-pairs, $j = 1, \ldots, K$. The boundaries are computed
-at the realized information fractions $n_j / N$. They
-are therefore matched to the looks at which they are
-applied. Rejection is two-sided, so a trial stops when
-$|Z|$ crosses the boundary in either direction. 'Power'
-therefore includes rejections in the wrong direction.
-The exact probability of such a rejection is at most
-`r sprintf('%.4f', max(exact_res$oc$reject_lower[exact_res$oc$delta >= 0.2]))`
-for every design and every $\delta \geq 0.2$ studied
-here.
+## The recursion
 
-## Alpha spending function
+The pair $(a, U_d)$ determines everything that is needed for the next step.
+We therefore carry the probability of each pair from one event to the next.
+Histories that reach the same pair are merged. After each event the
+probability at or above the efficacy boundary is recorded and removed. The
+same is done at or below the futility boundary. What remains is the
+probability that the trial continues. The recursion is of the type used by
+Mehta et al. [@mehta1994sequential]. Merging partial results with the same
+future is also the basis of network algorithms for Fisher's exact test.
 
-For all group sequential and fully sequential designs,
-we use the Lan-DeMets spending function that
-approximates the O'Brien-Fleming boundary. It is
-applied to each tail separately at the one-sided level
-$\alpha/2 = 0.025$. In symbols, the alpha spent in each
-tail by information fraction $t$ is
+The values of $U_d$ are fractions, and few histories agree exactly. We
+therefore store $U_d$ on a grid of width $h = 10^{-4}$. If every step is
+rounded up, the stored score is never below the true score. It exceeds the
+true score by less than $dh$. The probability of crossing an efficacy
+boundary is then an upper bound. If every step is rounded down, it is a
+lower bound. We use 'exact' in this sense. No large-sample approximation is
+used, and the remaining numerical error is bracketed. Boundaries are chosen
+with upward rounding, so the true type I error cannot exceed the stated
+value, apart from floating-point error.
 
-$$\alpha_1^*(t) = 2 - 2\Phi\left(\frac{z_{\alpha/4}}{\sqrt{t}}\right),$$
+## Alpha spending rule
 
-where $t \in (0, 1]$ is the information fraction,
-$\Phi$ is the standard normal CDF, and
-$z_{\alpha/4} = z_{0.0125} \approx 2.24$. The total
-two-sided spending is $2\alpha_1^*(t)$, which equals
-$\alpha = 0.05$ at $t = 1$. This is the function that
-`gsDesign(test.type = 2, alpha = 0.025, sfu = sfLDOF)`
-uses [@anderson2022gsdesign], and all results reflect
-it. Some sources write the two-sided O'Brien-Fleming
-spending function instead as
-$2 - 2\Phi(z_{\alpha/2}/\sqrt{t})$. The two agree at
-$t = 1$ but not earlier. At $t = 0.5$, for example, our
-function spends
-`r sprintf('%.4f', 2 * (2 - 2 * pnorm(qnorm(1 - 0.0125) / sqrt(0.5))))`
-in total, against
-`r sprintf('%.4f', 2 - 2 * pnorm(qnorm(0.975) / sqrt(0.5)))`
-for the two-sided form. Either function spends little
-alpha early in the trial. Most of the spending comes
-near the end, which is consistent with the
-O'Brien-Fleming philosophy.
+The cumulative type I error allowed after $d$ of $D$ planned events is the
+O'Brien-Fleming-type function of Lan and DeMets [@lan1983discrete]. At each
+look the boundary is the smallest grid value that keeps the exact cumulative
+error within this amount. Error that cannot be spent because the
+distribution is discrete is carried forward. The futility boundary spends a
+type II error of 0.05 in the same way, at a hazard ratio of
+`r des$meta$hr1`. The efficacy boundary is computed without the futility
+rule. The type I error is therefore still controlled if a monitoring
+committee overrules a futility signal.
 
-## Simulation procedure
+## Bayesian rules
 
-We evaluate the operating characteristics of each design
-by Monte Carlo simulation:
+Let $\beta = -\log \theta$, so that positive values favor treatment. We use
+the common approximation that $U_d$ is normal with mean $\beta v d$ and
+variance $v d$. Here $v = n_C n_T / (n_C + n_T)^2$. With a normal prior of
+mean 0 and standard deviation $\tau$, the trial stops for efficacy when
 
-- True effect sizes: $\delta \in \{0, 0.2, 0.5, 0.8\}$
-  (standardized)
-- Maximum sample size: $N = 200$ per arm for the
-  main grid. A second scenario is sized to give the
-  fixed design about 90 percent power at
-  $\delta = 0.5$ ($N = 85$ per arm). See Section
-  'Power-calibrated sensitivity scenario' below.
-- Significance level: $\alpha = 0.05$ (two-sided)
-- Replications: 2,000 per scenario (20,000 for the
-  null scenario used in the type I error table; see
-  below)
-- Random seed: `set.seed(20260309)`, `RNGkind`
-  `"L'Ecuyer-CMRG"`, set once
+\begin{equation}
+P(\beta > 0 \mid U_d) \ge \gamma
+\quad \Longleftrightarrow \quad
+U_d \ge z_\gamma \sqrt{v d + 1 / \tau^2} ,
+(\#eq:bayes)
+\end{equation}
 
-### Exact calculation
+where $z_\gamma$ is the standard normal quantile. A Bayesian rule is thus
+also a boundary for $U_d$. The recursion gives its exact properties, even
+though the posterior itself is approximate. We use two priors. The flat
+prior has $\tau = 10$. The skeptical prior has
+$\tau = `r f3(des$meta$skeptical)`$, which gives probability 0.025 to a hazard
+ratio below 0.5. The futility rule stops the trial when the predictive
+probability of success at $D$ events is too low. It starts at event 20,
+because a low value after a few events mainly reflects the prior.
 
-The rejection probability and expected sample size of
-each design can be computed without simulation. We use
-the recursive numerical integration of
-@jennison2000group, as implemented in
-gsDesign. After $n$ pairs the two-sample $z$-statistic
-has mean $\delta\sqrt{n/2}$ for unit variance. We pass
-the same look schedule and the same boundaries as the
-simulation. The calculation is deterministic and has
-no Monte Carlo error. We checked its numerical accuracy
-by halving the integration grid. Rejection
-probabilities changed by less than $10^{-5}$ and
-expected sample sizes by less than 0.001 pairs. Most
-simulated rejection rates and mean sample sizes lie
-within two Monte Carlo SEs of the exact values. Two
-simulated mean sample sizes lie three to four SEs away
-(K = 5 at $\delta = 0.2$, and the fully sequential
-design at $N_{\max} = 85$). Where the two disagree we
-treat the exact values as authoritative. The same
-calculation gives the maximum-sample-size inflation
-needed to hold power at 90 percent for each K. It also
-gives expected enrollment when some subjects are in the
-pipeline at each look (see the Appendix).
+We evaluate each prior in two ways. The first uses $\gamma = 0.99$. This
+threshold was used for superiority in a recent platform trial of heparin
+[@attacc2021heparin]. That trial was analyzed monthly, not after every event. The second chooses $\gamma$ so that
+the exact type I error over all looks is 0.025. For the calibrated rules, the
+futility cutoff is also chosen. It stops a trial with probability 0.05 when
+the hazard ratio is `r des$meta$hr1`, as the spending rule does.
 
-### Reproducibility
+## Scenarios and checks
 
-All simulation results reported in this manuscript are
-generated by the standalone script
-`analysis/scripts/run_all_simulations.R`. This script
-sources `analysis/scripts/sim_study.R` and sets the
-seed once. It then runs every scenario the report uses
-and writes versioned `.rds` files to
-`analysis/data/derived_data/`. The Rmd chunks below
-read those files with `readRDS()`. They perform no
-random sampling themselves. The exact calculations are
-written to `exact_results.rds` by the same script. To
-regenerate all results from scratch:
+Each trial has 300 patients. Allocation is 1:1 or one control to three
+treated. The maximum number of events $D$ is the number that gives a single
+exact analysis 90 percent power at a hazard ratio of `r des$meta$hr1`. This
+is `r des$alloc$d_fixed[1]` events for 1:1 and `r des$alloc$d_fixed[2]` for 1:3
+allocation. We also find the $D$ that gives each rule 90 percent power.
 
-```
-Rscript analysis/scripts/run_all_simulations.R
-```
-
-```{r sim-source}
-source(here::here("analysis", "scripts", "sim_study.R"))
-sim_meta <- readRDS(
-  file.path(derived_dir, "sim_metadata.rds")
-)
-```
-
-```{r sim-run}
-sim_results <- readRDS(
-  file.path(derived_dir, "sim_results.rds")
-)
-sim_results_null <- readRDS(
-  file.path(derived_dir, "sim_results_null.rds")
-)
-sim_results_90pow <- readRDS(
-  file.path(derived_dir, "sim_results_90pow.rds")
-)
-```
+We checked the recursion against complete enumeration of all event sequences
+for trials of 14 to 16 events. We then simulated 40,000 trials for selected
+rules. The simulation also applied a posterior computed from the Cox partial
+likelihood, without the normal approximation. It recorded the estimated log
+hazard ratio at stopping. A separate simulation of 20,000 trials per setting
+used staggered entry, for which the recursion is not exact.
 
 # Results
 
-## Headline findings
+## Accuracy and computing time
 
-```{r headline-20, include=FALSE}
-t1 <- sim_results_null
-pow_tbl <- sim_results |> dplyr::filter(effect_size == 0.5)
+We compared the recursion with complete enumeration and found agreement to
+within $10^{-12}$ in every stopping probability. We then timed the design of
+a spending boundary with a look at every event (Table \@ref(tab:timing)). A
+trial of 100 events took
+`r sprintf('%.1f', timing$seconds[timing$events == 100])` seconds on one core. A trial of 400 events took
+`r sprintf('%.0f', timing$seconds[timing$events == 400])` seconds. Time grew
+roughly eightfold with each doubling. The bounds on the type I error differed
+by at most
+`r sprintf('%.5f', max(timing$error_hi - timing$error_lo))`.
+
+```{r timing}
+timing |>
+  mutate(seconds = sprintf('%.2f', seconds), error_lo = sprintf('%.5f', error_lo),
+    error_hi = sprintf('%.5f', error_hi)) |>
+  select(events, n, seconds, error_lo, error_hi) |>
+  knitr::kable(booktabs = TRUE, align = 'r', position = 'H',
+    col.names = c('Events', 'Patients', 'Seconds', 'Lower bound',
+      'Upper bound'),
+    caption = paste('Time to compute an exact spending boundary with a look',
+      'at every event, and bounds on its type I error.'))
 ```
 
-Under the null ($\delta = 0$), we evaluated the designs
-at $n_{\mathrm{rep}} = 20{,}000$. At that size the Monte
-Carlo SE is precise enough to assess nominal coverage
-(MCSE $\approx$
-`r sprintf('%.4f', max(t1$mcse_rejection, na.rm = TRUE))`).
-Empirical type I error ranged from
-`r sprintf('%.3f', min(t1$rejection_rate, na.rm = TRUE))`
-to `r sprintf('%.3f', max(t1$rejection_rate, na.rm = TRUE))`
-against nominal $\alpha = 0.05$. The simulated rates
-rise with K. The fully sequential value,
-`r sprintf('%.3f', t1$rejection_rate[t1$design == "Fully Seq"])`,
-sits
-`r sprintf('%.1f', (t1$rejection_rate[t1$design == "Fully Seq"] - 0.05) / t1$mcse_rejection[t1$design == "Fully Seq"])`
-Monte Carlo SEs above nominal. The exact calculation
-settles the question. The exact type I error is
-`r sprintf('%.4f', min(exact_res$oc$reject[exact_res$oc$delta == 0]))`
-to
-`r sprintf('%.4f', max(exact_res$oc$reject[exact_res$oc$delta == 0]))`
-for every K in the grid (3, 5, 10, 20, 50, and N) at
-both values of $N_{\max}$. The upward trend in the
-simulation is therefore Monte Carlo noise. Type I
-error control at every K follows from the spending
-function construction. The exact values confirm it for
-the designs studied here.
+## Large-sample boundaries
 
-At $\delta = 0.5$ and $N_{\max} = 200$, the fully
-sequential design achieved rejection rate
-`r sprintf('%.3f', pow_tbl$rejection_rate[pow_tbl$design == 'Fully Seq'][1])`
-with mean sample size
-`r sprintf('%.1f', pow_tbl$mean_n[pow_tbl$design == 'Fully Seq'][1])`
-(MCSE
-`r sprintf('%.2f', pow_tbl$mcse_mean_n[pow_tbl$design == 'Fully Seq'][1])`).
-This is the overpowered main-grid scenario; see the
-power-calibrated scenario below for a more realistic
-power regime. By comparison, the fixed design's sample
-size was
-`r sprintf('%.0f', pow_tbl$mean_n[pow_tbl$design == 'Fixed'][1])`
-at rejection rate
-`r sprintf('%.3f', pow_tbl$rejection_rate[pow_tbl$design == 'Fixed'][1])`.
-We report Monte Carlo SEs (MCSE) alongside every
-performance measure in the tables below.
+We applied the usual normal-theory spending boundary, with variance $vd$, to
+the exact distribution. With a look at every event the type I error was
+`r f4(normal$error[normal$scenario == '1:1' & is.infinite(normal$k)])` for 1:1
+allocation and
+`r f4(normal$error[normal$scenario == '1:3' & is.infinite(normal$k)])` for 1:3.
+The nominal value is 0.025. For trials of this size the approximation is
+therefore already close. The exact method guarantees the error rate, but it
+does not greatly change it. We also examined the first half of the trial,
+where the planned error was
+`r f4(normal$planned_early[normal$scenario == '1:1' & is.infinite(normal$k)])`
+for 1:1 allocation. The actual error was
+`r f4(normal$error_early[normal$scenario == '1:1' & is.infinite(normal$k)])`. For
+1:3 allocation the actual error was
+`r f4(normal$error_early[normal$scenario == '1:3' & is.infinite(normal$k)])`
+against a planned
+`r f4(normal$planned_early[normal$scenario == '1:3' & is.infinite(normal$k)])`.
+The early approximation was therefore poor in relative terms only with
+unequal allocation.
 
-## Type I error control
+## Efficacy rules with the same maximum
 
-```{r type1-table}
-library(knitr)
-library(kableExtra)
+We next compared efficacy rules with the same maximum number of events and
+no futility rule (Table \@ref(tab:same)). The spending rules had type I error
+of at most 0.025. The Bayesian threshold of 0.99 did not control it when
+the prior was flat. With a look at every event the error was
+`r f3(get(same, 'error_hi', 'flat99'))` for 1:1 allocation and
+`r f3(get(same, 'error_hi', 'flat99', sc = '1:3'))` for 1:3. Starting at event
+20 lowered these to `r f3(get(same, 'error_hi', 'flat99_min20'))` and
+`r f3(get(same, 'error_hi', 'flat99_min20', sc = '1:3'))`. The same threshold
+with a skeptical prior gave an error of
+`r f3(get(same, 'error_hi', 'skep99'))` for 1:1 allocation, well below 0.025.
 
-type1 <- sim_results_null |>
-  dplyr::select(design, rejection_rate, mcse_rejection,
-    mean_n, mcse_mean_n, median_n)
-
-kable(
-  type1,
-  format = "latex",
-  booktabs = TRUE,
-  escape = FALSE,
-  col.names = c("Design", "Type I Error", "MCSE",
-    "Mean N", "MCSE(N)", "Median N"),
-  caption = "Type I error rates and expected sample
-    sizes under the null hypothesis ($\\delta = 0$,
-    $n_{\\mathrm{rep}} = 20{,}000$).",
-  digits = 4
-) |>
-  kable_styling(
-    latex_options = c("hold_position"),
-    font_size = 10
-  )
+```{r same}
+wide <- function(tbl) {
+  tbl |>
+    filter(!futility, hr %in% c(1, 0.5)) |>
+    select(scenario, rule, d_max, error_hi, hr, reject, events) |>
+    tidyr::pivot_wider(names_from = hr, values_from = c(reject, events)) |>
+    mutate(rule = labels[rule])
+}
+wide(same) |>
+  transmute(scenario, rule, error = f3(error_hi), power = f3(reject_0.5),
+    ev1 = f1(events_0.5), ev0 = f1(events_1)) |>
+  knitr::kable(booktabs = TRUE, align = 'llrrrr',
+    col.names = c('Allocation', 'Rule', 'Error', 'Power',
+      'Events, HR 0.5', 'Events, HR 1'), linesep = '',
+    caption = paste0('Exact type I error (upper bound), power at a hazard ',
+      'ratio (HR) of 0.5, and mean events at stopping. Efficacy rules only. ',
+      'The maximum is ', des$alloc$d_fixed[1], ' events for 1:1 and ',
+      des$alloc$d_fixed[2], ' for 1:3 allocation.')) |>
+  kableExtra::kable_styling(font_size = 9, latex_options = 'HOLD_position')
 ```
 
-## Power and expected sample size
+Figure \@ref(fig:bounds) shows why the rules differ. The flat prior gives a
+boundary that is constant on the scale of the standardized score. It allows
+stopping after very few events. The spending boundary is very high early. The
+skeptical prior lies between the two.
 
-```{r power-table}
-power_tab <- sim_results |>
-  dplyr::filter(effect_size > 0) |>
-  dplyr::select(design, effect_size, rejection_rate,
-    mcse_rejection, mean_n, mcse_mean_n, median_n)
-
-kable(
-  power_tab,
-  format = "latex",
-  booktabs = TRUE,
-  escape = FALSE,
-  col.names = c("Design", "$\\delta$", "Power", "MCSE",
-    "Mean N", "MCSE(N)", "Median N"),
-  caption = "Power and expected sample sizes under
-    alternative hypotheses ($N_{\\max} = 200$ per arm;
-    power is at or near ceiling for $\\delta \\geq 0.5$,
-    see the power-calibrated scenario below).",
-  digits = 3
-) |>
-  kable_styling(
-    latex_options = c("hold_position", "scale_down"),
-    font_size = 10
-  )
-```
-
-## Power-calibrated sensitivity scenario
-
-The main grid above is conducted at $N_{\max} = 200$.
-This gives the fixed design essentially saturated
-power at $\delta = 0.5$ and $0.8$ (exact values
-`r sprintf('%.3f', ex_get(1, 200, 0.5))` and
-`r sprintf('%.3f', ex_get(1, 200, 0.8))`).
-Sample size savings computed in that regime are
-conditional on gross overpowering. They do not
-establish how much benefit sequential monitoring
-offers when a trial is sized conventionally. We
-therefore add a second scenario, sized so that the
-fixed design has about 90 percent power at
-$\delta = 0.5$. That is, $N_{\max} =$
-`r sim_meta$n90` per arm, from the two-sample normal mean
-formula $N = 2(z_{\alpha/2} + z_\beta)^2 / \delta^2$.
-
-```{r power90-table}
-pow90_tab <- sim_results_90pow |>
-  dplyr::select(design, rejection_rate, mcse_rejection,
-    mean_n, mcse_mean_n, median_n)
-
-kable(
-  pow90_tab,
-  format = "latex",
-  booktabs = TRUE,
-  escape = FALSE,
-  col.names = c("Design", "Power", "MCSE", "Mean N",
-    "MCSE(N)", "Median N"),
-  caption = paste0(
-    "Power and expected sample size at $\\delta = 0.5$",
-    ", $N_{\\max} = ", sim_meta$n90,
-    "$ per arm (fixed design at approximately 90\\%",
-    " power)."
-  ),
-  digits = 3
-) |>
-  kable_styling(
-    latex_options = c("hold_position"),
-    font_size = 10
-  )
-```
-
-In this regime the simulated power of the fully
-sequential design is
-`r sprintf('%.3f', pow90_tab$rejection_rate[pow90_tab$design == "Fully Seq"])`,
-against
-`r sprintf('%.3f', pow90_tab$rejection_rate[pow90_tab$design == "Fixed"])`
-for the fixed design. However, this simulated gap
-overstates the true one. The exact powers are
-`r sprintf('%.3f', ex_get(85, 85, 0.5))` and
-`r sprintf('%.3f', ex_get(1, 85, 0.5))`, a loss of
-`r sprintf('%.1f', 100 * (ex_get(1, 85, 0.5) - ex_get(85, 85, 0.5)))`
-percentage points. The simulated fully sequential cell
-lies
-`r sprintf('%.1f', (ex_get(85, 85, 0.5) - pow90_tab$rejection_rate[pow90_tab$design == "Fully Seq"]) / pow90_tab$mcse_rejection[pow90_tab$design == "Fully Seq"])`
-Monte Carlo SEs below its exact value. Its mean sample
-size
-(`r sprintf('%.1f', pow90_tab$mean_n[pow90_tab$design == "Fully Seq"])`)
-is likewise above the exact value
-(`r sprintf('%.1f', ex_get(85, 85, 0.5, "expected_n"))`).
-An independent simulation of the same design in the
-Appendix agrees with the exact values. We therefore
-read that cell of Table \@ref(tab:power90-table) as
-an outlying Monte Carlo draw. Table \@ref(tab:exact-table) gives the
-exact values for every K. The exact expected sample
-size of the fully sequential design is
-`r sprintf('%.1f', 100 * (1 - ex_get(85, 85, 0.5, "expected_n") / 85))`
-percent below that of the fixed design. The savings
-are real but smaller than in the overpowered main grid.
-
-A small loss of power is expected in theory. The
-sequential designs share the fixed design's maximum
-sample size, and each interim look spends some alpha.
-The exact power at $N_{\max} =$ `r sim_meta$n90` and
-$\delta = 0.5$ falls steadily with K, from
-`r sprintf('%.3f', ex_get(3, 85, 0.5))` at K = 3 to
-`r sprintf('%.3f', ex_get(85, 85, 0.5))` at K = N. At
-$\delta = 0.2$ in the main grid the exact powers are
-`r sprintf('%.3f', ex_get(1, 200, 0.2))` (fixed) and
-`r sprintf('%.3f', ex_get(200, 200, 0.2))` (fully
-sequential). A simulation with
-$n_{\mathrm{rep}} = 2{,}000$ cannot resolve losses of
-this size. The usual remedy is to inflate the maximum
-sample size so that every design has the same power.
-We give the required inflation in the Appendix.
-
-```{r exact-table}
-exact_tab <- exact_res$oc |>
-  dplyr::filter(n_max == sim_meta$n90) |>
-  dplyr::select(k, delta, reject, expected_n) |>
-  tidyr::pivot_wider(
-    names_from = delta,
-    values_from = c(reject, expected_n)
-  ) |>
-  dplyr::left_join(exact_res$inflation, by = "k") |>
-  dplyr::mutate(
-    inflation = dplyr::if_else(k == 1, 1, inflation),
-    k = dplyr::case_when(
-      k == 1 ~ "Fixed",
-      k == sim_meta$n90 ~ "Fully Seq (K = N)",
-      TRUE ~ paste0("K = ", k)
-    )
-  ) |>
-  dplyr::select(k, reject_0, reject_0.2, reject_0.5,
-    expected_n_0, expected_n_0.5, expected_n_0.8, inflation)
-stopifnot(nrow(exact_tab) == 7, !anyNA(exact_tab))
-
-kable(
-  exact_tab,
-  format = "latex",
-  booktabs = TRUE,
-  escape = FALSE,
-  digits = c(0, 4, 3, 3, 1, 1, 1, 3),
-  col.names = c("Design", "Type I", "Power ($\\delta$=0.2)",
-    "Power ($\\delta$=0.5)", "ASN ($\\delta$=0)",
-    "ASN ($\\delta$=0.5)", "ASN ($\\delta$=0.8)",
-    "Inflation"),
-  caption = paste0(
-    "Exact operating characteristics by numerical ",
-    "integration, $N_{\\max} = ", sim_meta$n90,
-    "$ pairs, with no Monte Carlo error. ASN is the ",
-    "expected number of pairs at stopping. Inflation ",
-    "is the factor by which $N_{\\max}$ must grow to ",
-    "hold 90\\% power at the design alternative, ",
-    "relative to the fixed design."
-  )
-) |>
-  kable_styling(
-    latex_options = c("hold_position", "scale_down"),
-    font_size = 9
-  )
-```
-
-## Expected sample size by effect size
-
-```{r asn-plot, fig.cap="Simulated expected sample size (ASN) as a function of the true standardized effect size for four monitoring designs ($N_{\\max} = 200$). The fully sequential design has the lowest ASN at $\\delta = 0.5$ and $0.8$. Most of the reduction relative to the fixed design is already achieved with five looks. At $\\delta = 0.8$ the K = 3 and K = 5 designs differ by less than one pair, so the ordering among them is not monotone at every effect size."}
-library(ggplot2)
-
-# `design` is character, so ggplot2 would order it alphabetically
-# and positional legend labels would be attached to the wrong
-# curves. Fix the level order explicitly.
-design_levels <- c("Fixed", "GS (K=3)", "GS (K=5)", "Fully Seq")
-design_labels <- c("Fixed", "GS (K=3)", "GS (K=5)",
-  "Fully Sequential")
-sim_plot <- sim_results |>
-  dplyr::mutate(design = factor(design, levels = design_levels,
-    labels = design_labels))
-stopifnot(!anyNA(sim_plot$design))
-
-sim_plot |>
-  ggplot(aes(x = effect_size, y = mean_n,
-    linetype = design, shape = design)) +
+```{r bounds, fig.cap = 'Efficacy boundaries for 1:1 allocation, with a look at every event. The score is divided by its approximate standard deviation. Three rules have type I error 0.025. The flat prior with threshold 0.99 does not.'}
+same |>
+  filter(scenario == '1:1', !futility, hr == 1,
+    rule %in% c('spend_all', 'flat99', 'flat_cal', 'skep_cal')) |>
+  select(rule, boundary) |>
+  tidyr::unnest(boundary) |>
+  mutate(z = eff / sqrt(event / 4), rule = labels[rule]) |>
+  filter(is.finite(z), z < 6) |>
+  ggplot(aes(event, z, linetype = rule, color = rule)) +
   geom_line() +
-  geom_point(size = 2.5) +
-  scale_linetype_manual(
-    values = c("solid", "dashed", "dotted", "twodash")
-  ) +
-  scale_shape_manual(
-    values = c(16, 17, 15, 4)
-  ) +
-  labs(
-    x = "Standardized Effect Size",
-    y = "Expected Sample Size (per arm)",
-    linetype = "Design",
-    shape = "Design"
-  ) +
+  scale_linetype_manual(values = c('solid', 'dashed', 'dotted', 'dotdash')) +
+  scale_color_manual(values = c('black', '#0072B2', '#0072B2', '#D55E00')) +
+  labs(x = 'Events', y = 'Standardized score', linetype = NULL,
+    color = NULL) +
   theme_minimal(base_size = 10) +
-  theme(legend.position = "bottom")
+  theme(legend.position = 'bottom') +
+  guides(linetype = guide_legend(nrow = 2))
 ```
 
-## Stopping time distribution
+## Rules with equal error and equal power
 
-Stopping fractions are point masses at each design's K
-analysis times. There is also a mass at 1.0 for trials
-that reach the final look. These include every
-fixed-design trial by construction. A kernel density
-would smooth these point masses into a spread that does
-not exist in the data. We plot the empirical CDF
-instead. It represents a discrete stopping-time
-distribution honestly.
+A rule with lower power can stop early for that reason alone. We therefore
+increased the maximum until each calibrated rule had 90 percent power (Table
+\@ref(tab:matched)). For 1:1 allocation with a look at every event, the
+spending rule needed `r f1(get(matched, 'events', 'spend_all'))` events on
+average at a hazard ratio of 0.5. The skeptical prior needed
+`r f1(get(matched, 'events', 'skep_cal'))`. Its maximum was larger, at
+`r get(matched, 'd_max', 'skep_cal')` against
+`r get(matched, 'd_max', 'spend_all')` events. Without a futility rule it also
+needed more events under the null hypothesis. The flat prior needed a maximum
+of `r get(matched, 'd_max', 'flat_cal')`.
 
-```{r stopping-ecdf, fig.cap="Empirical cumulative distribution of stopping times (information fraction at termination) under a moderate effect size (delta = 0.5). Each design's stopping fraction is a step function with mass only at its own analysis times; the fully sequential design's steps are finer-grained than the group sequential designs'."}
-stop_df <- sim_plot |>
-  dplyr::filter(effect_size == 0.5) |>
-  dplyr::select(design, stop_fractions) |>
-  tidyr::unnest_longer(stop_fractions,
-    values_to = "stop_fraction")
-
-ggplot(stop_df, aes(x = stop_fraction,
-  linetype = design)) +
-  stat_ecdf(geom = "step", linewidth = 0.6) +
-  scale_linetype_manual(
-    values = c("solid", "dashed", "dotted", "twodash")
-  ) +
-  labs(
-    x = "Information Fraction at Stopping",
-    y = "Cumulative Probability",
-    linetype = "Design"
-  ) +
-  theme_minimal(base_size = 10) +
-  theme(legend.position = "bottom")
+```{r matched}
+wide(matched) |>
+  transmute(scenario, rule, d_max, power = f3(reject_0.5),
+    ev1 = f1(events_0.5), ev0 = f1(events_1)) |>
+  knitr::kable(booktabs = TRUE, align = 'llrrrr',
+    col.names = c('Allocation', 'Rule', 'Maximum', 'Power',
+      'Events, HR 0.5', 'Events, HR 1'), linesep = '',
+    caption = paste('Rules with type I error at most 0.025 and power of at',
+      'least 0.90. Efficacy rules only.')) |>
+  kableExtra::kable_styling(font_size = 9, latex_options = 'HOLD_position')
 ```
+
+The gain from continuous monitoring over 20 looks was limited. With alpha
+spending it was
+`r f1(get(matched, 'events', 'spend20') - get(matched, 'events', 'spend_all'))`
+events on average for 1:1 allocation. With the skeptical prior it was
+`r f1(get(matched, 'events', 'skep_cal20') - get(matched, 'events', 'skep_cal'))`.
+The gain from 5 looks to every event was
+`r f1(get(matched, 'events', 'spend5') - get(matched, 'events', 'spend_all'))`
+events with alpha spending.
+
+## Other hazard ratios
+
+We evaluated the same matched rules at other hazard ratios (Table
+\@ref(tab:hazard)). The advantage of the skeptical prior was confined to
+strong effects. At a hazard ratio of 0.65 with 1:1 allocation it needed
+`r f1(get(matched, 'events', 'skep_cal', hr = 0.65))` events on average, and
+alpha spending needed `r f1(get(matched, 'events', 'spend_all', hr = 0.65))`. At
+0.8 the values were `r f1(get(matched, 'events', 'skep_cal', hr = 0.8))` and
+`r f1(get(matched, 'events', 'spend_all', hr = 0.8))`.
+
+```{r hazard}
+matched |>
+  filter(rule %in% c('spend20', 'spend_all', 'flat_cal', 'skep_cal',
+    'skep_cal20')) |>
+  arrange(scenario, futility) |>
+  transmute(scenario, futility = ifelse(futility, 'Yes', 'No'),
+    rule = labels[rule], hr = paste0('hr', hr), events = f1(events)) |>
+  tidyr::pivot_wider(names_from = hr, values_from = events) |>
+  select(scenario, futility, rule, hr1, hr0.8, hr0.65, hr0.5, hr0.35) |>
+  knitr::kable(booktabs = TRUE, align = 'lllrrrrr', linesep = '',
+    col.names = c('Allocation', 'Futility', 'Rule', '1', '0.8', '0.65',
+      '0.5', '0.35'),
+    caption = paste('Mean events at stopping by true hazard ratio (columns),',
+      'for rules with type I error at most 0.025 and power of at least 0.90',
+      'at a hazard ratio of 0.5.')) |>
+  kableExtra::kable_styling(font_size = 9, latex_options = 'HOLD_position')
+```
+
+## Adding a futility rule
+
+We then added futility rules that each stop 5 percent of trials when the
+hazard ratio is 0.5. We again chose the maximum to give 90 percent power
+(Table \@ref(tab:futility)). These rules mainly shorten trials of an
+ineffective treatment. With a look at every event and 1:1 allocation, mean
+events under the null hypothesis were
+`r f1(get(matched, 'events', 'spend_all', hr = 1, fu = TRUE))` for alpha
+spending and `r f1(get(matched, 'events', 'skep_cal', hr = 1, fu = TRUE))` for
+the skeptical prior. With 20 looks they were
+`r f1(get(matched, 'events', 'spend20', hr = 1, fu = TRUE))` and
+`r f1(get(matched, 'events', 'skep_cal20', hr = 1, fu = TRUE))`.
+
+The larger number for the skeptical prior with a look at every event comes
+from our choice of a constant predictive cutoff. The cutoff must be very low
+to avoid early errors at many looks. It then has little effect later. A cutoff
+that changes during the trial might perform better, and we have not studied
+one. This result should not be read as a property of Bayesian futility rules
+in general.
+
+```{r futility}
+matched |>
+  filter(futility, hr %in% c(1, 0.5)) |>
+  select(scenario, rule, d_max, hr, reject, events) |>
+  tidyr::pivot_wider(names_from = hr, values_from = c(reject, events)) |>
+  transmute(scenario, rule = labels[rule], d_max, power = f3(reject_0.5),
+    ev1 = f1(events_0.5), ev0 = f1(events_1)) |>
+  knitr::kable(booktabs = TRUE, align = 'llrrrr', linesep = '',
+    col.names = c('Allocation', 'Rule', 'Maximum', 'Power',
+      'Events, HR 0.5', 'Events, HR 1'),
+    caption = paste('Efficacy and futility rules together, with type I error',
+      'at most 0.025 and power of at least 0.90. Each futility rule stops 5',
+      'percent of trials at a hazard ratio of 0.5. The single analysis has',
+      'no futility rule.')) |>
+  kableExtra::kable_styling(font_size = 9, latex_options = 'HOLD_position')
+```
+
+## Simulation checks
+
+```{r agreement}
+agree <- inner_join(sims,
+  select(same, scenario, rule, futility, hr, x_rej = reject, x_ev = events),
+  by = c('scenario', 'rule', 'futility', 'hr'))
+z <- c((agree$reject - agree$x_rej) / agree$se_reject,
+  ((agree$events - agree$x_ev) / agree$se_events)[agree$se_events > 0])
+```
+
+We compared simulated rejection rates and mean events with the exact values.
+The largest of `r length(z)` differences was `r f1(max(abs(z)))` Monte Carlo
+standard errors. The posterior
+from the Cox partial likelihood gave similar results to the normal
+approximation. With the threshold chosen for the skeptical prior, its type I
+error for 1:1 allocation was
+`r f4(get(sims, 'reject', 'skep_cox', hr = 1))` (standard error
+`r f4(get(sims, 'se_reject', 'skep_cox', hr = 1))`). For 1:3 allocation it was
+`r f4(get(sims, 'reject', 'skep_cox', hr = 1, sc = '1:3'))` (standard error
+`r f4(get(sims, 'se_reject', 'skep_cox', hr = 1, sc = '1:3'))`).
+
+Stopping early exaggerates the estimated effect. The true log hazard ratio is
+$`r f3(log(0.5))`$. We report the median Cox estimate at stopping, because the
+estimate is infinite when all events are in one group. For 1:1 allocation and
+no futility rule, the median was
+$`r f3(get(sims, 'median_log_hr', 'fixed'))`$ with one analysis and
+$`r f3(get(sims, 'median_log_hr', 'spend_all'))`$ with alpha spending at every
+event. It was $`r f3(get(sims, 'median_log_hr', 'skep_cal'))`$ with the
+skeptical rule and $`r f3(get(sims, 'median_log_hr', 'flat_cal'))`$ with the
+flat rule. An infinite estimate occurred in
+`r f1(100 * get(sims, 'capped', 'flat_cal'))` percent of trials with the flat rule
+and `r sprintf('%.2f', 100 * get(sims, 'capped', 'skep_cal'))` percent with the
+skeptical rule.
+
+## Staggered entry
+
+In most trials patients enter over time, and the logrank test uses time since
+entry. The order of events in calendar time then differs from their order in
+the test. Equation \@ref(eq:step) no longer describes the sequence of scores.
+We applied the same boundaries in this setting under the null hypothesis. We
+used two accrual periods and three hazard shapes. The type I error ranged from
+`r f4(min(stag$reject))` to `r f4(max(stag$reject))` across
+`r nrow(stag)` combinations of setting and rule. Each has a standard error of
+about `r f4(mean(stag$se))`. The largest value is within two standard errors of
+0.025. The lowest values occurred with 1:3 allocation and slow accrual. The
+boundaries were therefore not anticonservative in these settings, but this is
+simulation evidence and not an exact result.
 
 # Discussion
 
-We shall interpret the results in the context of both
-the theoretical and the practical dimensions of
-clinical trial monitoring.
+Continuous monitoring of the logrank test for efficacy and futility can be
+based on exact probabilities, and the computation is fast. The advantage of
+exactness is a guarantee. In the trials studied here it was not a large
+correction. The normal approximation was already accurate to within 0.0022.
 
-From a purely statistical perspective, the fully
-sequential design (group size one) is the limiting case
-of the group sequential framework. As predicted by the
-classical theory
-[@wald1947sequential; @armitage1975sequential], it
-achieves the lowest expected sample size when the true
-treatment effect is large. The marginal gain from
-moving from five interim analyses to continuous
-monitoring is, however, modest. This is consistent with
-a well-known result [@jennison2000group, Chapter
-7]. That is, most of the efficiency benefit of
-sequential monitoring is captured by the first few
-interim analyses.
+The comparison does not favor one approach in all respects. A conventional
+posterior threshold, applied continuously with a flat prior, does not control
+the type I error. This agrees with earlier work on repeated Bayesian analyses
+[@ryan2020adjust]. Once calibrated, a Bayesian efficacy rule is one more shape
+of boundary. The skeptical prior stopped earlier on average at the
+design hazard ratio of 0.5 and at 0.35. It stopped no earlier at 0.65 and later at
+0.8. The spending rule had a smaller maximum and a median estimate closer to
+the true value at stopping. The choice depends on which of these matters more.
 
-The alpha spending function framework
-[@lan1983discrete; @demetsInterimAnalysisAlpha1994]
-provides the theoretical foundation that makes fully
-sequential monitoring rigorous within the modern
-inferential framework. @betensky1998continuous showed
-that continuous stopping boundaries can be constructed
-directly from spending functions. The exact calculation
-shows that type I error is held at the nominal
-$\alpha = 0.05$ for every K we studied. This includes
-one look per pair. The simulated rates at
-$n_{\mathrm{rep}} = 20{,}000$ lie within two Monte Carlo
-SEs of nominal, which is consistent with this. We have
-not examined designs whose look times are not fixed in
-advance.
-
-The designs compared here stop only on rejection of the
-null. No futility (beta-spending) boundary is
-implemented. A trial that fails to cross the upper
-boundary therefore continues to $N_{\max}$.
-Consequently, under $H_0$ the exact expected sample
-size is
-`r sprintf('%.1f', min(exact_res$oc$expected_n[exact_res$oc$delta == 0 & exact_res$oc$n_max == 200]))`
-to 200 pairs for every design at $N_{\max} = 200$. The simulation therefore shows no
-expected sample size benefit under the null. Yet the
-Introduction motivates fully sequential monitoring
-partly through Armitage's lower futility and harm
-boundary. In addition, the appendix's architecture
-proposal recommends conditional-power futility alerts.
-We note that the ASN savings reported throughout this
-report are therefore savings from efficacy-only
-stopping under a true, nonzero treatment effect. They
-say nothing about the sample size benefit, if any, of
-stopping early for futility. That would require adding
-a beta-spending boundary, and it is left for future
-work (see Future research). Readers should read every
-claim of sample size 'savings' in this report as
-conditional on that scope.
-
-Every simulated look is evaluated after a
-treated-control pair (K = 200 corresponds to 200 pairs,
-400 subjects, at the main-grid $N_{\max}$). A literal
-reading of 'fully sequential' (group size one,
-following one observation at a time) might suggest a
-look after each individual response. That is not what
-is simulated here. We retain the paired framing
-throughout. The two-arm normal DGM pairs enrollment
-across arms by construction. The qualitative comparison
-to group sequential designs with K = 3 or K = 5 looks
-is unaffected. However, the label 'fully sequential'
-here means 'one look per enrolled pair,' not 'one look
-per observation.'
-
-The practical arguments against fully sequential
-monitoring remain valid for most large confirmatory
-trials. These arguments are multi-center logistics,
-delayed outcomes, and DSMB governance. On the other
-hand, several evolving features of contemporary
-clinical trial practice may narrow the practical gap:
-
-- Electronic data capture systems increasingly
-  support near-real-time data availability.
-- Decentralized trial designs reduce the data
-  transmission delays inherent in multi-site studies.
-- Rapidly ascertained endpoints (e.g., biomarker
-  responses, short-term safety events) eliminate the
-  delayed-outcome objection for certain trial types.
-- Algorithmic monitoring can complement, rather than
-  replace, DSMB review. A continuous monitoring
-  system could trigger an ad hoc DSMB meeting when
-  evidence crosses a threshold.
-
-Continuous sequential monitoring has been revived in
-post-market safety surveillance
-[@kulldorff2011maximized; @silva2015continuous]. This
-revival shows that the approach is already viable in
-settings that share some of these characteristics.
-
-Delayed response is, in our view, the most important
-of these practical barriers. @hampson2013delayed showed
-that the reduction in expected sample size from a group
-sequential test shrinks when there is a delay in
-response. The reason is that subjects already treated
-but not yet observed are in the pipeline when the trial
-stops. Our main simulation assumes instantaneous
-response. In the Appendix we add a simple pipeline
-calculation for the power-calibrated scenario. It shows
-the same effect for every K, including fully sequential
-monitoring. Whether the same logic extends to
-confirmatory efficacy trials remains an open question.
-It appears to depend on the specific endpoint,
-timeline, and regulatory context.
-
-The comparison of sequential approaches by
-@sebille2000comparison and @sebille2003sequential
-supports a conclusion about how to choose between fully
-sequential and group sequential monitoring. The choice
-is driven more by practical logistics than by
-statistical efficiency. When the practical barriers to
-continuous monitoring are low, the fully sequential
-approach offers real, if modest, sample size savings.
-On the other hand, when those barriers are high, the
-group sequential approach sacrifices little efficiency.
-In exchange, it gains substantial operational
-simplicity.
-
-## Position relative to anytime-valid inference
-
-The spending-function approach evaluated here is not
-the only contemporary route to continuous monitoring
-with error control. Since roughly 2011, a distinct
-literature on anytime-valid (also called always-valid)
-inference has addressed the same problem. The problem
-is valid inference at arbitrary, possibly
-data-dependent stopping times. This literature starts
-from a different point, and it is deployed at
-production scale in industrial A/B testing
-[@johari2017peeking]. Confidence sequences
-[@robbins1970statistical; @howard2021time] provide
-intervals that are simultaneously valid at every sample
-size. A user may therefore stop for any reason without
-inflating type I error. This includes looking at every
-new observation. E-values and e-processes generalize
-this to a broader game-theoretic statistics framework
-[@ramdas2023game]. The maximized sequential probability
-ratio test of Kulldorff and colleagues
-[@kulldorff2011maximized] is the seminal
-continuous-monitoring method for drug and vaccine
-safety surveillance. It predates the comparison of
-continuous and group sequential surveillance cited
-earlier [@silva2015continuous]. The
-classical monitoring literature this report draws on is
-thoroughly synthesized in @proschan2006statistical. The
-repeated confidence interval approach of
-@jennison1989interim is the group sequential analogue
-of a confidence sequence. It is referenced without
-citation in the appendix's software architecture
-proposal.
-
-These methods differ from the Lan-DeMets alpha-spending
-construction used throughout this report in two main
-ways. The first is how they are derived:
-test-martingale or confidence-sequence arguments versus
-information-fraction spending functions. The second is
-their typical use case. That is, continuous, often
-unbounded monitoring in digital experimentation versus
-a fixed-$N_{\max}$, discretely monitored clinical
-trial. We do not implement an mSPRT or
-confidence-sequence comparator in the simulation
-reported here. A head-to-head comparison would be a
-natural extension, and it is listed under Future
-research. It would compare expected sample size and
-naive-estimator bias between a K = 20 to 50
-spending-function design and a comparably tuned
-confidence sequence. Absent that comparison, we do not
-claim that the spending-function approach dominates
-anytime-valid alternatives. We claim only that it
-remains the more familiar framework for regulated
-confirmatory trials. We also suggest that the
-high-frequency monitoring (K = 20 to 50) direction
-proposed in the appendix is one practical way to narrow
-a gap. That gap lies between the K = 3-5 convention and
-the anytime-valid literature that most trialists do not
-yet use.
+The results also qualify the ideal of continuous monitoring. The ideal is
+correct in principle, but most of its advantage was reached with 20 looks. A
+trial that can monitor continuously has no statistical reason to avoid it. A
+trial that cannot do so loses little by using 20 looks.
 
 ## Limitations
 
-This analysis considers only a two-arm trial with a
-continuous endpoint and known variance. The comparison
-may differ for binary endpoints, time-to-event
-outcomes, or designs with unknown variance. The
-simulation uses a fixed maximum sample size. In
-practice, the maximum may itself be adapted. The
-post-estimation bias issue
-[@emersonParameterEstimationFollowing1990] is
-acknowledged but not directly evaluated here. No
-futility (beta-spending) boundary is implemented. All
-reported ASN savings are therefore efficacy-only-stopping
-savings (see Discussion). In the main simulation grid,
-each design-by-effect-size cell draws independent
-normal outcome data. It does not reuse a common
-random-number stream across designs. Specifically,
-`run_simulation()` in `analysis/scripts/sim_study.R`
-calls `simulate_one_trial()` independently for every
-design. Cross-design contrasts at a fixed effect size
-are therefore somewhat noisier than a
-common-random-numbers design would produce. Each
-design's own MCSE is, however, correctly computed from
-its own replications. For power, type I error, and
-expected sample size, the exact calculation removes
-this concern. It remains for the naive bias, which we
-estimate only by simulation. The delayed-response
-calculation in the Appendix uses a fixed pipeline
-length. It has no accrual model and no futility
-boundary. Finally, the main-grid comparison
-at $N_{\max} = 200$ is overpowered for
-$\delta \geq 0.5$. We address this with the
-power-calibrated sensitivity scenario in Results.
-The simulated K-grid in the Appendix, which also gives
-the naive bias, is run only at $\delta = 0.5$. The
-exact calculation covers every K at
-$\delta = 0, 0.2, 0.5$, and $0.8$ (Table
-\@ref(tab:exact-table)).
+- The calculation is exact only when all patients share one time scale and
+  none is censored before the last analysis. Heinze et al.
+  [@heinze2003exact] condition on the observed numbers at risk, which would
+  allow censoring. We have not extended the stopping rule in that way.
+- Staggered entry breaks the exact theory for time since entry. Ter Schure et
+  al. [@terschure2020logrank] discuss the same difficulty. We examined it only
+  by simulation under the null hypothesis.
+- Tied event times are not handled.
+- The comparison of futility rules covers one form of Bayesian rule, with a
+  constant cutoff from event 20.
+- We studied one design alternative, two allocations and about 100 events. The
+  number of patients was fixed at 300.
+- The Bayesian rules use a normal approximation to the posterior and two priors. We did not consider rules based on costs or
+  Bayes factors.
+- We did not include the anytime-valid logrank test in the comparison. It is
+  the natural third method, since it also allows a look after every event.
+- We assume that each event is known at once. A delay in reporting events
+  reduces the benefit of frequent looks [@hampson2013delayed].
 
-## Data and code availability
+## Conclusions
 
-All simulation code, the manuscript source, and this
-report's compiled output are versioned in the git
-repository containing this document
-(`sequentialanalysis`). Simulation results are
-generated by `analysis/scripts/run_all_simulations.R`.
-This script is deterministic given the seed recorded in
-`analysis/data/derived_data/sim_metadata.rds`
-(`set.seed(20260309)`, `RNGkind("L'Ecuyer-CMRG")`). It
-writes the `.rds` files this report reads. We record
-here the main package versions used to generate the
-results in this revision, recorded at simulation
-time: R
-`r sim_meta$r_version`; gsDesign
-`r sim_meta$package_versions[["gsDesign"]]`; dplyr
-`r sim_meta$package_versions[["dplyr"]]`; ggplot2
-`r sim_meta$package_versions[["ggplot2"]]`; knitr
-`r sim_meta$package_versions[["knitr"]]`. The full
-dependency lockfile is `renv.lock` at the repository
-root. The results in this revision were generated
-outside the project container. The lockfile pins
-gsDesign 3.9.0, which differs from the version recorded
-above. **TODO (author): run
-`Rscript analysis/scripts/run_all_simulations.R` inside
-the project container so that the recorded package
-versions match `renv.lock`, then delete these three
-sentences.**
+Three points are to be emphasized. First, exact boundaries for a logrank test
+monitored after every event are practical for trials of up to several hundred
+events. Second, Bayesian and alpha spending rules should be compared only
+after calibration to the same error and power. Third, extension to staggered
+entry and censoring is needed before the exact method can be recommended for
+most survival trials.
 
-# Future research
+# Software and data
 
-1. Extension to time-to-event endpoints. The fully
-   sequential paradigm is naturally suited to
-   event-driven analyses. The connection between
-   continuous monitoring and calendar-time spending
-   functions [@lan1989group] warrants
-   formal evaluation in the survival setting.
-
-2. Integration with adaptive sample size
-   re-estimation. Continuous monitoring could be
-   combined with unblinded sample size re-estimation
-   [@wassmer2016group]. The resulting designs could
-   adapt both the monitoring frequency and the
-   maximum sample size as data accumulate.
-
-3. Bayesian continuous monitoring. The Bayesian
-   sequential framework offers a natural continuous
-   monitoring approach via posterior probabilities.
-   A formal comparison of Bayesian continuous
-   monitoring with frequentist fully sequential
-   designs would clarify the relative advantages.
-
-4. Software development. Both gsDesign
-   [@anderson2022gsdesign] and rpact
-   [@wassmer2023rpact] support many interim analyses.
-   However, dedicated tools for fully sequential
-   (K = N) design would facilitate practical adoption.
-   Such tools would provide spending function
-   boundaries and bias-adjusted estimation.
-
-5. Regulatory considerations. Engagement with
-   regulatory agencies on the acceptability of fully
-   sequential designs is a necessary step before
-   broader adoption. This applies particularly to
-   trials with rapidly ascertained endpoints.
-
-6. Post-estimation methods. Bias-corrected estimators
-   and confidence intervals specifically tailored to
-   the fully sequential setting need development and
-   evaluation. This work would build on Emerson and
-   Fleming [-@emersonParameterEstimationFollowing1990].
-
-7. Decentralized trials. The growing use of
-   decentralized trial platforms with real-time data
-   capture creates a natural testbed. That testbed
-   could be used to evaluate fully sequential
-   monitoring in practice.
-
-8. Comparison against anytime-valid inference. A
-   head-to-head simulation would compare the
-   spending-function designs evaluated here with an
-   anytime-valid procedure. The comparator would be a
-   mixture sequential probability ratio test or a
-   confidence-sequence procedure
-   [@robbins1970statistical; @howard2021time;
-   @ramdas2023game]. The designs would be matched on
-   type I error and power. Such a study would establish
-   whether the appendix's high-frequency
-   spending-function designs remain competitive with
-   the anytime-valid literature on ASN and estimator
-   bias.
-
-9. Futility stopping. Add a beta-spending futility
-   boundary (e.g., `gsDesign` `test.type = 4`) to each
-   design. Then re-evaluate ASN under the null and
-   under small effect sizes. The efficacy-only designs
-   evaluated in this report do not capture these
-   settings.
-
-\newpage
-\appendix
-
-# Appendix: High-frequency monitoring as a practical middle ground
-
-## Motivation
-
-The main body of this report compares fully sequential
-monitoring (K = N) with the standard group sequential
-paradigm (K = 3 to 5). The simulation
-results and the historical literature converge on the
-same conclusion. The statistical efficiency gains from
-continuous monitoring are real but modest. The
-practical barriers, on the other hand, remain
-substantial. This framing,
-however, presents a false dichotomy. The alpha spending
-function framework imposes no constraint on K. The
-question is not whether to use K = 5 or K = N. Rather,
-what value of K captures most of the efficiency benefit
-while remaining operationally tractable?
-
-We propose that the most productive direction for
-sequential analysis in 2026 is not a revival of the
-fully sequential paradigm per se. Rather, it is the
-development of high-frequency monitoring designs with K
-in the range of 20 to 50. We see this as resting on
-three pillars. The first is software that handles
-large K without numerical instability. The second is
-bias-corrected estimation tailored to the
-high-frequency setting. The third is automated alerting
-systems that translate continuous statistical
-monitoring into actionable triggers for human review.
-
-## Diminishing returns in K: an empirical analysis
-
-To motivate the choice of K, we extend the simulation
-from the main report to a finer grid of monitoring
-frequencies. We fix the effect size at $\delta = 0.5$.
-We vary K across 3, 5, 10, 20, 50, and N = 200, all
-under the Lan-DeMets O'Brien-Fleming spending function.
-
-```{r hf-sim}
-# hf_results is generated by analysis/scripts/run_all_simulations.R
-# (single seed, no chunk cache; see Simulation Procedure/
-# Reproducibility above) and read here from the versioned .rds file.
-hf_results <- readRDS(
-  file.path(derived_dir, "hf_results.rds")
-)
-hf_results_90pow <- readRDS(
-  file.path(derived_dir, "hf_results_90pow.rds")
-)
-
-hf_n <- function(k) hf_results$mean_n[hf_results$k == k]
-hf_share_fixed <- (200 - hf_n(20)) / (200 - hf_n(200))
-hf_share_k3 <- (hf_n(3) - hf_n(20)) / (hf_n(3) - hf_n(200))
-hf_cap <- paste0(
-  "Simulated expected sample size and sample size savings ",
-  "as a function of K (number of planned analyses) at ",
-  "delta = 0.5, n-max = 200 (overpowered scenario). The ",
-  "curve flattens quickly. Relative to the fixed design, ",
-  "K = 20 captures about ", round(100 * hf_share_fixed),
-  " percent of the ASN reduction achieved by fully ",
-  "sequential monitoring. Relative to K = 3, K = 20 ",
-  "captures about ", round(100 * hf_share_k3),
-  " percent of the further reduction from K = 3 to fully ",
-  "sequential monitoring. The exact values in Table ",
-  "\\@ref(tab:exact-table) show the same shape at ",
-  "n-max = ", sim_meta$n90, "."
-)
-```
-
-```{r hf-table}
-hf_display <- hf_results |>
-  dplyr::select(
-    label, rejection_rate, mcse_rejection, mean_n,
-    mcse_mean_n, median_n, sd_n, bias_naive,
-    mcse_bias_naive, rmse_naive, mcse_rmse_naive,
-    pct_saving
-  )
-
-kable(
-  hf_display,
-  format = "latex",
-  booktabs = TRUE,
-  escape = FALSE,
-  digits = 3,
-  col.names = c(
-    "Design", "Power", "MCSE", "Mean N", "MCSE(N)",
-    "Median N", "SD(N)", "Bias", "MCSE(Bias)", "RMSE",
-    "MCSE(RMSE)", "\\% Saved"
-  ),
-  caption = paste(
-    "Operating characteristics across monitoring",
-    "frequencies ($\\delta = 0.5$, $N_{\\max} = 200$",
-    "per arm, $n_{\\mathrm{rep}} = 2{,}000$). Bias and",
-    "RMSE refer to the naive MLE at the stopping time.",
-    "Percent saved is relative to the fixed-sample",
-    "maximum. This scenario is overpowered (simulated",
-    "power", sprintf("%.3f", min(hf_results$rejection_rate)),
-    "to", sprintf("%.3f", max(hf_results$rejection_rate)),
-    "throughout); see the properly powered companion",
-    "table below."
-  )
-) |>
-  kable_styling(
-    latex_options = c("hold_position", "scale_down"),
-    font_size = 8
-  )
-```
-
-```{r hf-table-90pow}
-hf90_display <- hf_results_90pow |>
-  dplyr::select(
-    label, rejection_rate, mcse_rejection, mean_n,
-    mcse_mean_n, bias_naive, mcse_bias_naive,
-    pct_saving
-  )
-
-kable(
-  hf90_display,
-  format = "latex",
-  booktabs = TRUE,
-  escape = FALSE,
-  digits = 3,
-  col.names = c(
-    "Design", "Power", "MCSE", "Mean N", "MCSE(N)",
-    "Bias", "MCSE(Bias)", "\\% Saved"
-  ),
-  caption = paste0(
-    "Operating characteristics across monitoring",
-    " frequencies at $\\delta = 0.5$, $N_{\\max} = ",
-    sim_meta$n90,
-    "$ per arm (fixed design at approximately 90\\%",
-    " power). Each simulated power lies within two Monte",
-    " Carlo SEs of its exact value in Table",
-    " \\@ref(tab:exact-table). The simulation does not",
-    " resolve the differences in power across K.",
-    " The percent-saved curve is smaller in absolute",
-    " terms at every K than in the overpowered table."
-  )
-) |>
-  kable_styling(
-    latex_options = c("hold_position", "scale_down"),
-    font_size = 9
-  )
-```
-
-At the properly powered $N_{\max} = `r sim_meta$n90`$
-scenario, the diminishing-returns shape survives. Most
-of the achievable savings are again captured by K = 20.
-However, the absolute savings are smaller. K = 20 saves
-`r sprintf('%.1f', hf_results_90pow$pct_saving[hf_results_90pow$k == 20])`
-percent versus fixed, compared with
-`r sprintf('%.1f', hf_results$pct_saving[hf_results$k == 20])`
-percent in the overpowered $N_{\max} = 200$ scenario.
-The power cost of frequent monitoring is invisible when
-power is at ceiling. In this scenario it is small but
-not zero. The exact power falls from
-`r sprintf('%.3f', ex_get(3, 85, 0.5))` at K = 3 to
-`r sprintf('%.3f', ex_get(20, 85, 0.5))` at K = 20 and
-`r sprintf('%.3f', ex_get(85, 85, 0.5))` at fully
-sequential monitoring. A simulation of 2,000
-replications cannot measure a change of this size.
-Holding power at 90 percent instead requires a larger
-maximum sample size. The exact inflation factor is
-`r sprintf('%.3f', ex_infl(5))` for K = 5,
-`r sprintf('%.3f', ex_infl(20))` for K = 20, and
-`r sprintf('%.3f', ex_infl(sim_meta$n90))` for K =
-`r sim_meta$n90`.
-
-```{r hf-asn-plot, fig.cap=hf_cap, fig.height=3.5}
-library(ggplot2)
-
-p1 <- ggplot(hf_results,
-  aes(x = k, y = mean_n)) +
-  geom_line() +
-  geom_point(size = 2.5, shape = 16) +
-  scale_x_continuous(
-    breaks = c(3, 5, 10, 20, 50, 200),
-    trans = "log10",
-    labels = c("3", "5", "10", "20", "50", "200")
-  ) +
-  labs(
-    x = "Number of Analyses (K)",
-    y = "Expected Sample Size (per arm)"
-  ) +
-  theme_minimal(base_size = 10)
-
-p2 <- ggplot(hf_results,
-  aes(x = k, y = pct_saving)) +
-  geom_line() +
-  geom_point(size = 2.5, shape = 17) +
-  scale_x_continuous(
-    breaks = c(3, 5, 10, 20, 50, 200),
-    trans = "log10",
-    labels = c("3", "5", "10", "20", "50", "200")
-  ) +
-  labs(
-    x = "Number of Analyses (K)",
-    y = "Sample Size Savings (%)"
-  ) +
-  theme_minimal(base_size = 10)
-
-gridExtra::grid.arrange(p1, p2, ncol = 2)
-```
-
-The main result is the shape of the curve. Moving from
-K = 3 to K = 10 captures the majority of the available
-efficiency gain. Moving from K = 10 to K = 20 adds a
-meaningful but smaller increment. Beyond K = 20, the
-returns diminish sharply. By K = 50 the expected sample
-size is within about one pair of fully sequential
-monitoring in the exact calculation. We conjecture that
-the infrastructure demands of K = 50 are lower than
-those of one look per pair, but we have not measured
-them. The shape itself is, to the best of our
-knowledge, not new. Optimal group sequential tests have
-been studied as the number of analyses grows
-[@eales1992improved]. The textbook literature reports
-expected sample sizes for several values of K
-[@jennison2000group]. Our grid gives exact values for
-the specific designs and sample sizes used here.
-
-## Delayed responses
-
-```{r pipeline-table}
-pipe_tab <- exact_res$pipeline |>
-  dplyr::filter(delta == 0.5) |>
-  dplyr::select(k, overrun, expected_n) |>
-  tidyr::pivot_wider(names_from = overrun,
-    values_from = expected_n, names_prefix = "p") |>
-  dplyr::mutate(k = dplyr::case_when(
-    k == 1 ~ "Fixed",
-    k == sim_meta$n90 ~ "Fully Seq (K = N)",
-    TRUE ~ paste0("K = ", k)
-  ))
-stopifnot(nrow(pipe_tab) == 7, !anyNA(pipe_tab))
-pipe_red <- function(k, p) {
-  100 * (1 - ex_get(k, sim_meta$n90, 0.5, "expected_n",
-    overrun = p, tab = exact_res$pipeline) / sim_meta$n90)
-}
-
-kable(
-  pipe_tab,
-  format = "latex",
-  booktabs = TRUE,
-  digits = 1,
-  col.names = c("Design", "0", "5", "10", "20"),
-  caption = paste0(
-    "Exact expected number of pairs enrolled at stopping, ",
-    "by pipeline length (pairs enrolled but not yet ",
-    "observed at each interim look), $\\delta = 0.5$, ",
-    "$N_{\\max} = ", sim_meta$n90, "$. The pipeline ",
-    "lengths are illustrative, not taken from any trial. ",
-    "Power is unchanged by the pipeline."
-  )
-) |>
-  kable_styling(
-    latex_options = c("hold_position"),
-    font_size = 9
-  )
-```
-
-The main simulation assumes that each response is
-observed at once. In practice some subjects have been
-enrolled but not yet observed at each interim look.
-@hampson2013delayed call these 'pipeline' subjects.
-When the trial stops, they have already been enrolled.
-We model this in the simplest way. At each interim look
-a fixed number of further pairs, $p$, has been
-enrolled, up to $N_{\max}$. The decision still uses only
-the observed pairs, so power and type I error do not
-change. Expected enrollment does change. Table
-\@ref(tab:pipeline-table) gives it for $p$ = 0, 5, 10,
-and 20 pairs. These values are illustrative. For
-example, $p = 10$ would correspond to a one-month
-response lag at an accrual rate of 10 pairs per month.
-
-The pipeline reduces the savings of every sequential
-design. With no pipeline, K = 20 reduces expected
-enrollment by
-`r sprintf('%.1f', pipe_red(20, 0))` percent relative to
-the fixed design. With a pipeline of 10 pairs the
-reduction is `r sprintf('%.1f', pipe_red(20, 10))`
-percent, and with 20 pairs it is
-`r sprintf('%.1f', pipe_red(20, 20))` percent. The
-advantage of K = 20 over K = 5 also shrinks, from
-`r sprintf('%.1f', pipe_red(20, 0) - pipe_red(5, 0))`
-to
-`r sprintf('%.1f', pipe_red(20, 20) - pipe_red(5, 20))`
-percentage points. This is the effect that
-@hampson2013delayed describe. Our calculation has no
-accrual model and no futility boundary. It also does
-not use the pipeline data at the final analysis in the
-way their designs do. It should be read as a rough
-indication of how quickly the gains from frequent
-looks erode as the response lag grows.
-
-## Bias under high-frequency monitoring
-
-```{r hf-bias-plot, fig.cap="Simulated bias of the naive MLE at the stopping time as a function of K (delta = 0.5, n-max = 200). The bias is small in absolute terms. It dips at K = 5 and rises from K = 10 onward. The dip is within Monte Carlo noise (see MCSE(Bias) in the table above).", fig.height=3}
-ggplot(hf_results,
-  aes(x = k, y = bias_naive)) +
-  geom_line() +
-  geom_point(size = 2.5, shape = 15) +
-  geom_hline(yintercept = 0, linetype = "dashed",
-    color = "grey50") +
-  scale_x_continuous(
-    breaks = c(3, 5, 10, 20, 50, 200),
-    trans = "log10",
-    labels = c("3", "5", "10", "20", "50", "200")
-  ) +
-  labs(
-    x = "Number of Analyses (K)",
-    y = "Bias of Naive MLE"
-  ) +
-  theme_minimal(base_size = 10)
-```
-
-A well-known consequence of optional stopping is that
-the naive maximum likelihood estimate at the stopping
-time is biased away from the null
-[@whitehead1986bias; @emersonParameterEstimationFollowing1990].
-At $N_{\max} = 200$ the simulated bias is
-`r sprintf('%.3f', hf_results$bias_naive[hf_results$k == 3])`
-at K = 3 and
-`r sprintf('%.3f', hf_results$bias_naive[hf_results$k == 5])`
-at K = 5. It then rises steadily, from
-`r sprintf('%.3f', hf_results$bias_naive[hf_results$k == 10])`
-at K = 10 to
-`r sprintf('%.3f', hf_results$bias_naive[hf_results$k == 200])`
-at K = 200. The MCSE of each value is about
-`r sprintf('%.3f', mean(hf_results$mcse_bias_naive))`,
-so the dip at K = 5 is within Monte Carlo noise. The
-rise from K = 10 onward has a plausible explanation.
-More frequent monitoring gives the test statistic more
-chances to cross the boundary at an extreme value. We
-have not tested that trend formally. Two
-observations, however, temper this concern. First, the
-absolute magnitude of the bias remains modest even at
-K = 200. Second, the bias is a known and correctable
-phenomenon. Several approaches to bias-adjusted
-estimation following sequential monitoring have been
-developed. These include bias-adjusted maximum
-likelihood estimation [@whitehead1986bias], median
-unbiased estimation based on an ordering of the sample
-space [@emersonParameterEstimationFollowing1990]. The
-bias conditional on early stopping has also been
-studied [@fan2004conditional]. Practical
-adoption of
-high-frequency monitoring will require that these
-methods be packaged into accessible software. Otherwise
-they will remain the province of methodological
-specialists.
-
-## A software architecture for high-frequency monitoring
-
-The current generation of group sequential software was
-designed for the K = 3 to 5 regime. This generation
-includes gsDesign [@anderson2022gsdesign], rpact
-[@wassmer2023rpact], and the Lan-DeMets boundary
-programs. These tools can technically accommodate
-larger K, but they were not optimized for it. We
-suggest that a purpose-built system for high-frequency
-monitoring would require three components.
-
-*Boundary computation engine.* The spending function
-must be evaluated at K = 20 to 50 information
-fractions. The corresponding critical boundaries must
-then be computed. This uses numerical integration or
-recursive application of the multivariate normal
-distribution. For moderate K (up to 50), existing
-algorithms based on the work of @jennison2000group
-scale adequately. For K approaching N, direct
-computation becomes prohibitive. In that case the
-continuous boundary approximation of
-@betensky1998continuous should be used instead. A
-practical implementation would pre-compute boundaries
-for a fine grid of information fractions. It would then
-interpolate at the actual analysis times.
-
-*Bias-corrected estimation module.* At each interim
-analysis, the system should report the naive test
-statistic and p-value. It should also report the
-following:
-
-- The median unbiased estimate of the treatment effect.
-  It is computed by inverting the stage-wise ordering of
-  the sample space.
-- A repeated confidence interval that maintains
-  simultaneous coverage across all analysis times.
-- The conditional power given the data observed so
-  far. This would inform DSMB deliberations about
-  futility.
-
-These quantities are computationally more demanding
-than the naive estimates. They are, however, feasible
-for K up to 50 with modern hardware.
-
-*Automated alerting layer.* Perhaps the most
-consequential practical innovation would be an alerting
-system. Such a system decouples statistical monitoring
-from DSMB scheduling. In the current paradigm, the DSMB
-meets at pre-specified calendar times. The interim
-analysis is conducted at that meeting. In a
-high-frequency monitoring paradigm, the statistical
-comparison would run continuously, or at each new data
-lock. The system would generate alerts at three
-thresholds:
-
-1. *Efficacy signal*: the test statistic crosses the
-   upper spending function boundary. This triggers an
-   expedited DSMB meeting. The DSMB would review the
-   unblinded data and consider early termination.
-2. *Futility signal*: the conditional power falls
-   below a pre-specified threshold (e.g., 10 to 20\%).
-   This triggers a DSMB review of whether to continue
-   enrollment.
-3. *Safety signal*: a secondary monitoring rule for
-   adverse events crosses a safety boundary. This
-   triggers immediate safety review, regardless of the
-   efficacy analysis schedule.
-
-The DSMB retains full authority over all stopping
-decisions. The system merely ensures that evidence is
-not accumulating unexamined between scheduled meetings.
-This is particularly relevant for trials in which
-enrollment is fast relative to the DSMB meeting
-schedule. For instance, suppose 50 patients enroll
-between quarterly meetings. A group sequential design
-with K = 5 may then miss the opportunity to stop the
-trial at the statistically optimal time.
-
-## The diminishing marginal cost of more analyses
-
-A natural counterargument to high-frequency monitoring
-is that each interim analysis incurs administrative
-cost. This cost includes data locks, database
-reconciliation, statistical programming, and DSMB
-coordination. This is true in the current paradigm, but
-it is largely an artifact of it. Suppose the monitoring
-system is automated. That is, data are ingested
-continuously from electronic data capture, boundaries
-are pre-computed, and the test statistic is updated
-programmatically. Then we conjecture that the marginal
-cost of the 21st analysis would be small. The cost
-structure would shift from per-analysis overhead to a
-fixed upfront investment in infrastructure. We have
-not measured either cost. Consider large trials where
-the cost per enrolled patient is high and the potential
-savings from early termination are substantial. For
-such trials the investment may be worthwhile. A cost
-model would be needed to show this.
-
-## Practical recommendations
-
-In sum, based on the simulation results and the
-considerations above, we offer the following concrete
-recommendations:
-
-1. Consider K = 20 rather than K = 5 when responses
-   are observed quickly relative to accrual. The exact
-   type I error at K = 20 is
-   `r sprintf('%.4f', ex_get(20, 85, 0))`, so the
-   spending function holds the nominal level. With no
-   pipeline, K = 20 lowers expected enrollment at
-   $\delta = 0.5$ by
-   `r sprintf('%.1f', pipe_red(20, 0) - pipe_red(5, 0))`
-   percentage points more than K = 5 does. With a
-   pipeline of 20 pairs the extra gain is
-   `r sprintf('%.1f', pipe_red(20, 20) - pipe_red(5, 20))`
-   points. How short the response lag must be for K =
-   20 to be worthwhile depends on the accrual rate. We
-   have not modeled it beyond the illustrative values
-   above. We also conjecture, without measurement, that
-   the overhead of the extra looks is small if
-   monitoring is automated.
-
-2. Use the O'Brien-Fleming spending function, and
-   inflate the maximum sample size to hold power. At
-   high K the O'Brien-Fleming function spends little
-   alpha at early analyses. The cost of 'looking more
-   often' is therefore borne mostly by an increase in
-   the maximum sample size. The exact inflation needed
-   for 90 percent power is
-   `r sprintf('%.1f', 100 * (ex_infl(5) - 1))` percent
-   for K = 5,
-   `r sprintf('%.1f', 100 * (ex_infl(20) - 1))` percent
-   for K = 20, and
-   `r sprintf('%.1f', 100 * (ex_infl(200) - 1))` percent
-   for K = 200. Without this inflation the sequential
-   designs lose a little power, as in Table
-   \@ref(tab:exact-table).
-
-3. Report bias-corrected estimates at every analysis.
-   The naive MLE should never be the sole estimate
-   presented to a DSMB. At minimum, report the median
-   unbiased estimate and the repeated confidence
-   interval alongside the naive values.
-
-4. Build the alerting system first. The most impactful
-   near-term investment is in software engineering,
-   not in novel statistical methodology. The system
-   would ingest data, update the test statistic, and
-   evaluate it against pre-computed boundaries. It
-   would generate structured alerts when thresholds
-   are crossed. This system should produce a
-   standardized DSMB report at each triggered
-   analysis. The report would include the spending
-   function status (cumulative alpha spent), the
-   bias-corrected estimate, and conditional power. It
-   would also include a recommendation on whether a
-   DSMB meeting is warranted.
-
-5. Treat K as a design parameter to be optimized. Do
-   not choose K by convention (the current default of
-   3 to 5). Instead, select K by explicitly trading
-   off expected sample size savings against
-   infrastructure cost. The diminishing-returns curve
-   from the simulation provides the empirical basis
-   for this trade-off.
+The recursion is in `analysis/scripts/exact_logrank.cpp`, with R functions in
+`analysis/scripts/exact_logrank.R`. The script
+`analysis/scripts/run_exact_logrank.R` writes the files that this document
+reads. The seed was `r format(des$meta$seed, scientific = FALSE)`. Results were computed with
+`r des$meta$r` on `r des$meta$platform`.
 
 # References

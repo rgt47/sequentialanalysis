@@ -1,0 +1,273 @@
+---
+title: "Draft subsection: Monitoring in randomized trials"
+output:
+  bookdown::pdf_document2:
+    latex_engine: xelatex
+    toc: false
+    number_sections: false
+fontsize: 11pt
+linestretch: 1.1
+geometry: 'left=3cm,right=3cm,top=2.5cm,bottom=2.5cm'
+bibliography: [references.bib, draft-recent-trials.bib]
+csl: statistics-in-medicine.csl
+link-citations: true
+header-includes:
+  - \usepackage{amsmath}
+  - \usepackage{booktabs}
+  - \usepackage{array}
+  - \usepackage{float}
+  - \usepackage[mathlines]{lineno}
+  - \linenumbers
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+```
+
+<!-- DRAFT for review, 2026-12-29. Not yet part of report.Rmd.
+Drop the YAML header and setup chunk when merging.
+Proposed position: Introduction, immediately before '## Present study'.
+New citations are in draft-recent-trials.bib.
+Search record: docs/literature_search_recent_trials_2026-12-29.md -->
+
+## Continuous and high-frequency monitoring in randomized trials
+
+We searched for randomized comparative trials that
+monitored efficacy or futility more often than the usual
+three to five looks. We also describe several trials with
+fewer looks for comparison. We excluded single-arm
+studies and trials that monitored only toxicity. The search was
+structured but not systematic. The trials below are
+therefore selected examples, and we make no claim about
+how common such designs are. Table
+\@ref(tab:recent-trials) lists them, beginning with those
+monitored most often.
+
+*Monitoring after each response or each week.* The
+closest applications of Armitage's approach that we found
+are not recent. The Multicenter Automatic Defibrillator
+Implantation Trial compared an implanted defibrillator
+with conventional therapy in 196 patients
+[@moss1996improved]. It used a triangular design.
+Monitoring was carried out weekly for five years, which
+gave nearly continuous observation of the logrank
+statistic [@hall2008overrunning]. The trial stopped when
+the statistic reached the upper boundary. The hazard
+ratio for death was 0.46 (95 percent confidence interval
+0.26 to 0.82).
+
+Two smaller trials used continuous sequential analysis of
+paired patients. Fan et al.
+[@fan1999promethazine] compared
+promethazine with placebo before antivenom treatment in
+101 patients. The analysis indicated that the study could
+stop at the 22nd untied pair, with no preference for
+either treatment. Allard et al.
+[@allard1999opioids] compared two
+supplementary opioid doses in 15 matched pairs. The
+outcomes were observed within 24 hours and 4 hours,
+respectively. These response times are short enough for
+evaluation after each pair to be practical.
+
+The 2015 trial of ZMapp for Ebola virus disease planned a
+similar schedule in a modern setting. The design
+specified a look after each additional observation from 6
+to 20 patients per arm. Further looks followed after
+every 20 patients per arm, up to 100 per arm
+[@proschan2016ebola]. Superiority at an interim look
+required a posterior probability of at least 99.9
+percent. The designers accepted some inflation of the
+type I error rate because of the epidemic. The trial
+enrolled 72 patients and closed when the epidemic ended
+[@prevail2016zmapp]. The final posterior probability of
+superiority was 91.2 percent, below the required 97.5
+percent. The trial therefore shows that such a schedule
+can be planned. It does not show how the schedule
+performs when a trial continues to a stopping boundary or
+its planned maximum.
+
+*Repeated Bayesian monitoring.* Most of the more recent
+examples of frequent monitoring that we found are Bayesian. An early case is
+the ASTIN trial in acute stroke [@krams2003astin]. It
+captured efficacy data in real time and continuously
+reassessed the dose response. It stopped early for
+futility after 966 patients. During the COVID-19 pandemic,
+the REMAP-CAP platform used regular interim analyses with
+no maximum sample size [@remapcap2021il6]. Tocilizumab
+met the efficacy criterion at an interim analysis, with a
+posterior probability of 99.75 percent.
+
+The combined ATTACC, ACTIV-4a and REMAP-CAP trial of
+heparin gives the clearest description of a monitoring
+schedule [@attacc2021heparin]. An independent statistical
+committee evaluated rules for superiority and futility
+every month. Enrollment stopped after an analysis of 1398
+patients met the superiority criterion, which required a
+probability above 99 percent. By then 2244 patients had
+been randomized. In the final analysis of 2219 patients
+the probability was 98.6 percent. The authors note that
+the effect was smaller in the final analysis than at the
+time of stopping. This trial illustrates two problems
+that we examine later. Patients continue to enroll while
+earlier responses are awaited, and estimates at the time
+of stopping tend to be too large.
+
+*Active trials.* Trials with repeated looks are also
+under way. We searched ClinicalTrials.gov in December 2026
+for active randomized trials that describe interim or
+Bayesian analyses. Two large platform trials analyze their
+data repeatedly. GBM AGILE evaluates treatments for
+glioblastoma. Each month it applies a rule that stops
+enrollment to a treatment when the predictive power falls
+below 25 percent in every patient group
+[@wen2026gbmagile]. Enrollment to regorafenib stopped
+under this rule. The SNAP trial evaluates treatments for
+*Staphylococcus aureus* bloodstream infection. It
+schedules an analysis each time another 500 patients
+complete 90 days of follow-up [@mahar2023snap]. Its
+comparison of cefazolin with flucloxacillin or cloxacillin
+closed after the fourth planned analysis
+[@snap2026cefazolin]. The rule for noninferiority had been
+met, and a kidney safety signal had also been observed.
+
+Four smaller or newer trials state their schedules in the
+registry. We counted the planned looks from each record,
+including the final analysis. A phase II trial in
+nasopharyngeal carcinoma analyzes the data after every 16
+patients, which allows up to 12 looks [@nct07070479]. A
+trial of steroid dose in childhood nephrotic syndrome
+plans up to 10 looks and has a two-week outcome
+[@nct07960602]. A trial of maternal supplements plans up
+to 11 looks [@nct07029282]. A platform trial in
+gram-negative bloodstream infection plans up to 9 looks
+for most of its comparisons [@nct06537609]. All four
+describe Bayesian methods. The registry is an incomplete
+source for this purpose. The GBM AGILE and SNAP records do
+not mention interim analyses, so other such trials have
+probably been missed.
+
+*Fewer looks in practice.* Other trials planned fewer looks
+or carried out only a few. The ESETT trial compared
+three drugs for status epilepticus, with a 60-minute
+outcome [@kapur2019esett]. Four interim analyses were
+planned, beginning at 400 patients. The trial stopped for
+futility at the first. Its response time would have
+allowed much more frequent monitoring. The EOLIA trial of
+extracorporeal membrane oxygenation used a two-sided
+triangular test after every 60 patients
+[@combes2018eolia]. It stopped for futility at the fourth
+analysis, with 249 of a planned 331 patients. The
+RECOVERY-RS trial of respiratory support planned 11
+interim analyses with an alpha spending function
+[@perkins2022recoveryrs]. Only three were conducted before
+recruitment ended for reasons unrelated to the stopping
+rule.
+
+Futility stopping has also been the main result of
+sequential trials in amyotrophic lateral sclerosis. The
+creatine trial stopped when the null hypothesis was
+accepted, after 175 patients had been randomized
+[@groeneveld2003creatine]. The valproic acid trial
+randomized 163 patients [@piepers2009valproic]. Its
+authors report that this was half the number needed for a
+fixed design.
+
+*Current practice.* Published surveys suggest that these
+trials are exceptions. Walter et al.
+[@walter2020futility] reviewed 52
+trials that stopped for futility. Most had only one
+interim analysis, typically at about half the target
+sample size. Zhang and Saju
+[@zhang2023cardiovascular] identified 56
+cardiovascular trials with group sequential or adaptive
+designs. O'Brien-Fleming-type spending was the most
+common stopping rule among the 43 group sequential
+trials, although only 10 reported it. Stevely et al.
+[@stevely2015consort] reviewed 68 group sequential trials, of which 46 stopped
+early. Only three of those 46 reported a statistical
+correction for bias.
+
+A boundary crossing also does not by itself end a trial.
+In a trial of pressure sore prevention, the statistic
+crossed a boundary at the first interim analysis
+[@brown2000pressure]. The monitoring committee
+recommended continuation, and the trial stopped at the
+third analysis.
+
+Three points follow from these examples. First,
+monitoring after each response or each week has been
+carried out in randomized trials, but the examples we
+found that reached a stopping decision date from the
+1990s. Second, recent and active trials with about 10 or
+more planned looks exist, and most of those we found use
+Bayesian rules. RECOVERY-RS, which used alpha spending,
+is an exception. Third, we found no recent or active
+randomized trial that evaluated an alpha spending
+boundary for efficacy after every response. The
+operating characteristics of that design are the subject
+of this paper.
+
+```{r recent-trials}
+recent_trials <- tibble::tribble(
+  ~trial, ~outcome, ~looks, ~rule, ~futility, ~result,
+  "MADIT (1996)", "Death, mean follow-up 27 months",
+  "Weekly", "Triangular test",
+  "Lower boundary", "Efficacy, 196 patients",
+  "Promethazine (1999)", "Reaction within 24 hours",
+  "Continuous, by pair", "Sequential test, type not verified",
+  "No-preference boundary", "No difference, 101 patients",
+  "PREVAIL II (2016)", "Death at 28 days",
+  "Each patient from 6 to 20 per arm, then every 20 per arm",
+  "Posterior probability 99.9\\%",
+  "None found", "Epidemic ended, 72 patients",
+  "ASTIN (2003)", "Stroke scale at 90 days",
+  "Continuous reassessment", "Bayesian",
+  "Yes", "Futility, 966 patients",
+  "Heparin platforms (2021)", "Organ support-free days to day 21",
+  "Monthly", "Posterior probability above 99\\%",
+  "Probability below 5\\% of odds ratio above 1.2",
+  "Superiority, 2244 patients",
+  "GBM AGILE, regorafenib (2026)", "Overall survival",
+  "Monthly", "Posterior probability of at least 98\\%",
+  "Predictive power below 25\\%", "Futility",
+  "REMAP-CAP IL-6 (2021)", "Organ support-free days to day 21",
+  "Regular, interval not stated", "Posterior probability above 99\\%",
+  "Yes", "Efficacy, no maximum size",
+  "SNAP, cefazolin (2026)", "Death at 90 days",
+  "Every 500 patients followed to day 90",
+  "Posterior probability above 99\\%",
+  "Probability of superiority below 1\\%",
+  "Noninferiority and safety, fourth analysis",
+  "RECOVERY-RS (2022)", "Intubation or death at 30 days",
+  "11 planned, 3 conducted", "Alpha spending",
+  "No numerical rule found", "Recruitment ended, 1273 of 4002",
+  "EOLIA (2018)", "Death at 60 days",
+  "Every 60 patients", "Two-sided triangular test",
+  "Yes", "Futility, 249 of 331",
+  "ESETT (2019)", "Seizure cessation at 60 minutes",
+  "4 planned, from 400 patients",
+  "Predictive probability above 97.5\\%",
+  "Predictive probability below 5\\%",
+  "Futility at first look, 384 patients"
+)
+stopifnot(nrow(recent_trials) == 11, !anyNA(recent_trials))
+
+knitr::kable(
+  recent_trials,
+  format = "latex",
+  booktabs = TRUE,
+  escape = FALSE,
+  col.names = c("Trial", "Primary outcome", "Looks",
+    "Stopping rule", "Futility rule", "Reason for ending"),
+  caption = paste(
+    "Selected randomized trials, beginning with those",
+    "monitored most often. The year is that of the main report.",
+    "The outcome column shows how long each response",
+    "takes to observe."
+  )
+) |>
+  kableExtra::kable_styling(
+    latex_options = "hold_position", font_size = 8
+  ) |>
+  kableExtra::column_spec(1:6, width = "2.05cm")
+```
