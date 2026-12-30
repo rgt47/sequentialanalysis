@@ -17,7 +17,9 @@ Suggests:
     kableExtra,
     knitr,
     purrr,
+    Rcpp,
     rmarkdown,
     rprojroot,
+    survival,
     tidyr,
     tinytest
