@@ -1,9 +1,9 @@
 # Exact continuous logrank monitoring against Bayesian monitoring.
 # Writes analysis/data/derived_data/exact_logrank_<stage>.rds.
 # Usage: Rscript analysis/scripts/run_exact_logrank.R [stage] [cores]
-# Stages: design, matched, normal, sims, staggered, timing. With no
+# Stages: design, matched, normal, sims, staggered, timing, cost. With no
 # stage, all run in that order. 'design' must exist before 'sims' and
-# 'staggered'. Run 'timing' on an otherwise idle machine.
+# 'staggered'. Run 'timing' and 'cost' on an otherwise idle machine.
 
 suppressMessages({
   library(dplyr)
@@ -23,7 +23,8 @@ stage <- function(x) {
   message(round(proc.time()[['elapsed']] - t0), ' s: ', x)
 }
 args <- commandArgs(trailingOnly = TRUE)
-stages <- c('design', 'matched', 'normal', 'sims', 'staggered', 'timing')
+stages <- c('design', 'matched', 'normal', 'sims', 'staggered', 'timing',
+  'cost')
 if (length(args) && args[1] != 'all') stages <- match.arg(args[1], stages)
 cores <- max(1, min(8, parallel::detectCores() - 2))
 if (length(args) > 1) cores <- as.integer(args[2])
@@ -233,6 +234,59 @@ if ('timing' %in% stages) {
       error_lo = type1(b, d, d, h, -1), error_hi = type1(b, d, d, h, 1))
   })
   saveRDS(timing, path('timing'))
+}
+
+if ('cost' %in% stages) {
+  stage('Recursion passes and time for each method')
+  # Counting calls to the compiled recursion keeps the published number of
+  # passes tied to the code rather than to a hand count.
+  passes <- 0
+  recursion <- lr_recursion
+  lr_recursion <- function(...) {
+    passes <<- passes + 1
+    recursion(...)
+  }
+  timed <- function(f) {
+    passes <<- 0
+    sec <- system.time(value <- f())[['elapsed']]
+    list(value = value, seconds = sec, passes = passes)
+  }
+  a <- alloc[alloc$scenario == '1:1', ]
+  d <- a$d_fixed
+  reps <- 3
+  one_run <- function(rule) {
+    r <- rules[rules$rule == rule, ]
+    if (r$kind == 'spend') {
+      e <- timed(\() design_spending(a$n_c, a$n_t, d, hr1, h = h,
+        futility = FALSE))
+      f <- timed(\() run_lr(a$n_c, a$n_t, d, hr1, eff = e$value$eff,
+        beta_cum = of_spend(seq_len(d) / d, beta_fut), h = h))
+      g <- pp <- NA_real_
+    } else if (!is.na(r$gamma)) {
+      g <- r$gamma
+      pp <- 0.05
+      e <- timed(\() type1(design_bayes(a$n_c, a$n_t, d, r$prior_sd, g,
+        futility = FALSE), a$n_c, a$n_t, h))
+      f <- timed(\() design_bayes(a$n_c, a$n_t, d, r$prior_sd, g, pp))
+    } else {
+      e <- timed(\() calibrate_gamma(a$n_c, a$n_t, d, r$prior_sd, h = h))
+      g <- e$value
+      f <- timed(\() calibrate_pp(a$n_c, a$n_t, d, r$prior_sd, g, hr1,
+        beta_fut, h = h))
+      pp <- f$value
+    }
+    tibble(rule, pass_eff = e$passes, pass_fut = f$passes,
+      seconds = e$seconds + f$seconds, gamma = g, pp_min = pp)
+  }
+  cost <- map_dfr(c('spend_all', 'flat99', 'skep99', 'flat_cal', 'skep_cal'),
+    function(rule) {
+      map_dfr(seq_len(reps), \(i) one_run(rule)) |>
+        summarize(across(c(pass_eff, pass_fut, gamma, pp_min), first),
+          range = max(seconds) - min(seconds), seconds = median(seconds),
+          .by = rule)
+    }) |>
+    mutate(reps = reps, events = d)
+  saveRDS(cost, path('cost'))
 }
 
 stage('Done')

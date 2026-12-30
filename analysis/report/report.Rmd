@@ -15,7 +15,7 @@ abstract: |
   events the design takes less than one second. We compare an alpha
   spending boundary with Bayesian rules under the same exact
   distribution. A posterior threshold of 0.99 with a flat prior gives a
-  one-sided type I error of 0.078 instead of 0.025. After calibration to
+  one-sided type I error of 0.079 instead of 0.025. After calibration to
   equal error and power, a skeptical prior needs fewer events on
   average than alpha spending at the design hazard ratio of 0.5. It
   needs more when the effect is absent or weak, and a larger maximum.
@@ -59,6 +59,7 @@ normal <- stage('normal')
 sims <- stage('sims')
 stag <- stage('staggered')
 timing <- stage('timing')
+cost <- stage('cost')
 labels <- c(
   fixed = 'One analysis', spend5 = 'Alpha spending, 5 looks',
   spend20 = 'Alpha spending, 20 looks',
@@ -79,10 +80,41 @@ get <- function(tbl, col, r, hr = 0.5, sc = '1:1', fu = FALSE) {
 f1 <- function(x) sprintf('%.1f', x)
 f3 <- function(x) sprintf('%.3f', x)
 f4 <- function(x) sprintf('%.4f', x)
+f2 <- function(x) sprintf('%.2f', x)
+ex <- local({
+  D <- des$alloc$d_fixed[1]
+  d <- 45
+  v <- 0.25
+  vd <- v * d
+  p0 <- 1 / des$meta$skeptical^2
+  p0_flat <- 1 / 10^2
+  zg <- qnorm(0.99)
+  zk <- qnorm(0.05)
+  w <- vd + p0
+  q <- v * (D - d)
+  s <- sqrt(q + q^2 / w)
+  u_D <- zg * sqrt(v * D + p0)
+  e <- zg * sqrt(w)
+  f <- (u_D + zk * s) / (1 + q / w)
+  e_flat <- zg * sqrt(vd + p0_flat)
+  list(D = D, vd = vd, p0 = p0, zg = zg, zk = zk, w = w, q = q, s = s,
+    u_D = u_D, e = e, f = f, z_e = e / sqrt(vd), hr_e = exp(-e / vd),
+    hr_f = exp(-f / vd), z_flat = e_flat / sqrt(vd),
+    hr_flat = exp(-e_flat / vd), d0_skep = p0 / v, d0_flat = p0_flat / v)
+})
+cost_top <- ceiling(max(cost$seconds))
+# The worked example must agree with the boundary used in the results.
+stored <- same[same$rule == 'skep99' & same$scenario == '1:1' &
+  same$hr == 1 & same$futility, ]$boundary[[1]][45, ]
+stopifnot(
+  abs(stored$eff - ex$e) < 1e-8, abs(stored$fut - ex$f) < 1e-8,
+  cost$events == 91,
+  cost$pass_eff[1:3] == 1, cost$pass_fut[1:3] == c(1, 0, 0)
+)
 # The abstract cannot use inline code, so its numbers are checked here.
 stopifnot(
   des$alloc$d_fixed[1] == 91,
-  f3(get(same, 'error_hi', 'flat99')) == '0.078',
+  f3(get(same, 'error_hi', 'flat99')) == '0.079',
   get(matched, 'events', 'skep_cal') < get(matched, 'events', 'spend_all'),
   get(matched, 'd_max', 'skep_cal') > get(matched, 'd_max', 'spend_all'),
   timing$seconds[timing$events == 100] < 1,
@@ -343,6 +375,101 @@ threshold was used for superiority in a recent platform trial of heparin
 the exact type I error over all looks is 0.025. For the calibrated rules, the
 futility cutoff is also chosen. It stops a trial with probability 0.05 when
 the hazard ratio is `r des$meta$hr1`, as the spending rule does.
+
+## Interpretation and computation of the boundaries
+
+The Bayesian boundaries can be computed by hand. We give them in full here,
+because their form shows what each prior does. The efficacy boundary is
+simplest on the scale of the usual test statistic,
+$z_d = U_d / \sqrt{v d}$. Equation \@ref(eq:bayes) then becomes
+
+\begin{equation}
+z_d \ge z_\gamma \sqrt{1 + d_0 / d} , \qquad d_0 = \frac{1}{v \tau^2} .
+(\#eq:zscale)
+\end{equation}
+
+The prior has the same effect as $d_0$ additional events that show no
+treatment effect. For 1:1 allocation, $d_0$ is `r f1(ex$d0_skep)` events for the
+skeptical prior and `r sprintf('%.2f', ex$d0_flat)` for the flat prior. The
+flat prior therefore gives an almost constant critical value, as in Pocock's
+design. The skeptical prior gives a high critical value early, which falls
+toward $z_\gamma$ as events accumulate.
+
+The futility rule predicts the score at the last planned event $D$. Let
+$w_d = v d + 1 / \tau^2$ and let $q_d = v (D - d)$. Given $U_d$, the predicted
+final score is normal with mean $U_d (1 + q_d / w_d)$ and variance
+$s_d^2 = q_d + q_d^2 / w_d$. The first term of the variance reflects chance in
+the remaining events. The second reflects uncertainty about the treatment
+effect. Let $u_D = z_\gamma \sqrt{w_D}$ be the final efficacy boundary. The
+predictive probability of reaching $u_D$ is below a cutoff $\kappa$ when
+
+\begin{equation}
+U_d < \frac{u_D + z_\kappa s_d}{1 + q_d / w_d} .
+(\#eq:futility)
+\end{equation}
+
+Here $z_\kappa$ is negative when $\kappa$ is below 0.5. The prediction concerns
+the final analysis only and ignores the chance of crossing the boundary
+earlier. We use $\kappa = 0.05$ with the threshold $\gamma = 0.99$.
+
+To illustrate, consider a trial with 1:1 allocation and $D = `r ex$D`$, examined
+after 45 events. We use the skeptical prior with $\gamma = 0.99$ and
+$\kappa = 0.05$. Then $v d = `r f2(ex$vd)`$, $1 / \tau^2 = `r f2(ex$p0)`$ and
+$w_d = `r f2(ex$w)`$. The efficacy boundary is
+$`r f2(ex$zg)` \times \sqrt{`r f2(ex$w)`} = `r f2(ex$e)`$. The control group
+must have about `r round(ex$e)` more events than expected under no treatment
+effect. This corresponds to $z_d = `r f2(ex$z_e)`$ and an estimated hazard ratio
+of about $\exp(-U_d / v d) = `r f2(ex$hr_e)`$. With the flat prior the critical
+value is `r f2(ex$z_flat)`, and the estimated hazard ratio is about
+`r f2(ex$hr_flat)`.
+
+For futility, $q_d = `r f2(ex$q)`$, $s_d = `r f2(ex$s)`$ and
+$u_D = `r f2(ex$u_D)`$. The boundary is
+$(`r f2(ex$u_D)` - `r f2(-ex$zk)` \times `r f2(ex$s)`) / `r f2(1 + ex$q / ex$w)` =
+`r f2(ex$f)`$. The estimated hazard ratio at this boundary is about
+`r f2(ex$hr_f)`. The trial thus continues after 45 events if the score is
+between `r f2(ex$f)` and `r f2(ex$e)`.
+
+The methods differ mainly in the calculation of error rates. We use the word
+pass for one run of the recursion through all planned events. Table
+\@ref(tab:cost) gives the number of passes and the time for each method. The
+alpha spending rule needs two passes, one for each boundary. A Bayesian rule
+with a fixed threshold needs none to set its boundaries, and one to find its
+type I error. A calibrated Bayesian rule needs a pass for every trial value of
+$\gamma$ and of $\kappa$. We found each value by repeatedly halving an
+interval. Even so, the calibrated rules took less than
+`r cost_top` seconds.
+
+```{r cost}
+cost |>
+  mutate(
+    method = c(
+      spend_all = 'Alpha spending', flat99 = 'Flat prior, 0.99',
+      skep99 = 'Skeptical prior, 0.99',
+      flat_cal = 'Flat prior, calibrated',
+      skep_cal = 'Skeptical prior, calibrated')[rule],
+    steps = c(
+      spend_all = 'Find each boundary value during a pass',
+      flat99 = 'Apply two formulas, then find the error',
+      skep99 = 'Apply two formulas, then find the error',
+      flat_cal = 'Search for the threshold, then the cutoff',
+      skep_cal = 'Search for the threshold, then the cutoff')[rule],
+    seconds = f2(seconds)) |>
+  select(method, steps, pass_eff, pass_fut, seconds) |>
+  knitr::kable(booktabs = TRUE, align = 'llrrr', position = 'H',
+    col.names = c('Method', 'Steps', 'Efficacy', 'Futility', 'Seconds'),
+    caption = paste('Work needed to set both boundaries and find the type I',
+      'error, for 91 events with 1:1 allocation and a look at every event.',
+      'The Efficacy and Futility columns give the number of passes. For the',
+      'fixed thresholds, the one pass finds the type I error. Times are',
+      'medians of', cost$reps[1], 'runs on one core.')) |>
+  kableExtra::kable_styling(font_size = 9)
+```
+
+These formulas are simple because the prior and the approximate distribution
+of the score are both normal. A posterior based on the full partial likelihood
+would generally need numerical integration at each look. We did not measure
+that cost.
 
 ## Scenarios and checks
 

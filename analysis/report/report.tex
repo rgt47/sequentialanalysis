@@ -136,8 +136,8 @@
   \renewcommand{\headrulewidth}{0pt}%
   \renewcommand{\footrulewidth}{0.4pt}}
 \renewcommand{\stampsource}{\textasciitilde{}/\allowbreak{}prj/\allowbreak{}res/\allowbreak{}20-sequential-analysis/\allowbreak{}sequentialanalysis/\allowbreak{}analysis/\allowbreak{}report/\allowbreak{}report.Rmd}
-\renewcommand{\stamptime}{2026-12-29 11:14 PST}
-\renewcommand{\stampversion}{\detokenize{6e4d4b4-wip}}
+\renewcommand{\stamptime}{2026-12-29 12:47 PST}
+\renewcommand{\stampversion}{\detokenize{3f12292-wip}}
 \usepackage{amsmath}
 \usepackage{booktabs}
 \usepackage{float}
@@ -190,7 +190,7 @@ that all patients are followed on one time scale. For a trial of 91
 events the design takes less than one second. We compare an alpha
 spending boundary with Bayesian rules under the same exact
 distribution. A posterior threshold of 0.99 with a flat prior gives a
-one-sided type I error of 0.078 instead of 0.025. After calibration to
+one-sided type I error of 0.079 instead of 0.025. After calibration to
 equal error and power, a skeptical prior needs fewer events on
 average than alpha spending at the design hazard ratio of 0.5. It
 needs more when the effect is absent or weak, and a larger maximum.
@@ -438,6 +438,93 @@ the exact type I error over all looks is 0.025. For the calibrated rules, the
 futility cutoff is also chosen. It stops a trial with probability 0.05 when
 the hazard ratio is 0.5, as the spending rule does.
 
+\subsection{Interpretation and computation of the boundaries}\label{interpretation-and-computation-of-the-boundaries}
+
+The Bayesian boundaries can be computed by hand. We give them in full here,
+because their form shows what each prior does. The efficacy boundary is
+simplest on the scale of the usual test statistic,
+\(z_d = U_d / \sqrt{v d}\). Equation \eqref{eq:bayes} then becomes
+
+\begin{equation}
+z_d \ge z_\gamma \sqrt{1 + d_0 / d} , \qquad d_0 = \frac{1}{v \tau^2} .
+\label{eq:zscale}
+\end{equation}
+
+The prior has the same effect as \(d_0\) additional events that show no
+treatment effect. For 1:1 allocation, \(d_0\) is 32.0 events for the
+skeptical prior and 0.04 for the flat prior. The
+flat prior therefore gives an almost constant critical value, as in Pocock's
+design. The skeptical prior gives a high critical value early, which falls
+toward \(z_\gamma\) as events accumulate.
+
+The futility rule predicts the score at the last planned event \(D\). Let
+\(w_d = v d + 1 / \tau^2\) and let \(q_d = v (D - d)\). Given \(U_d\), the predicted
+final score is normal with mean \(U_d (1 + q_d / w_d)\) and variance
+\(s_d^2 = q_d + q_d^2 / w_d\). The first term of the variance reflects chance in
+the remaining events. The second reflects uncertainty about the treatment
+effect. Let \(u_D = z_\gamma \sqrt{w_D}\) be the final efficacy boundary. The
+predictive probability of reaching \(u_D\) is below a cutoff \(\kappa\) when
+
+\begin{equation}
+U_d < \frac{u_D + z_\kappa s_d}{1 + q_d / w_d} .
+\label{eq:futility}
+\end{equation}
+
+Here \(z_\kappa\) is negative when \(\kappa\) is below 0.5. The prediction concerns
+the final analysis only and ignores the chance of crossing the boundary
+earlier. We use \(\kappa = 0.05\) with the threshold \(\gamma = 0.99\).
+
+To illustrate, consider a trial with 1:1 allocation and \(D = 91\), examined
+after 45 events. We use the skeptical prior with \(\gamma = 0.99\) and
+\(\kappa = 0.05\). Then \(v d = 11.25\), \(1 / \tau^2 = 8.00\) and
+\(w_d = 19.25\). The efficacy boundary is
+\(2.33 \times \sqrt{19.25} = 10.21\). The control group
+must have about 10 more events than expected under no treatment
+effect. This corresponds to \(z_d = 3.04\) and an estimated hazard ratio
+of about \(\exp(-U_d / v d) = 0.40\). With the flat prior the critical
+value is 2.33, and the estimated hazard ratio is about
+0.50.
+
+For futility, \(q_d = 11.50\), \(s_d = 4.29\) and
+\(u_D = 12.90\). The boundary is
+\((12.90 - 1.64 \times 4.29) / 1.60 =
+3.66\). The estimated hazard ratio at this boundary is about
+0.72. The trial thus continues after 45 events if the score is
+between 3.66 and 10.21.
+
+The methods differ mainly in the calculation of error rates. We use the word
+pass for one run of the recursion through all planned events. Table
+\ref{tab:cost} gives the number of passes and the time for each method. The
+alpha spending rule needs two passes, one for each boundary. A Bayesian rule
+with a fixed threshold needs none to set its boundaries, and one to find its
+type I error. A calibrated Bayesian rule needs a pass for every trial value of
+\(\gamma\) and of \(\kappa\). We found each value by repeatedly halving an
+interval. Even so, the calibrated rules took less than
+4 seconds.
+
+\begin{table}[H]
+\centering
+\caption{\label{tab:cost}Work needed to set both boundaries and find the type I error, for 91 events with 1:1 allocation and a look at every event. The Efficacy and Futility columns give the number of passes. For the fixed thresholds, the one pass finds the type I error. Times are medians of 3 runs on one core.}
+\centering
+\fontsize{9}{11}\selectfont
+\begin{tabular}[t]{llrrr}
+\toprule
+Method & Steps & Efficacy & Futility & Seconds\\
+\midrule
+Alpha spending & Find each boundary value during a pass & 1 & 1 & 0.24\\
+Flat prior, 0.99 & Apply two formulas, then find the error & 1 & 0 & 0.15\\
+Skeptical prior, 0.99 & Apply two formulas, then find the error & 1 & 0 & 0.16\\
+Flat prior, calibrated & Search for the threshold, then the cutoff & 16 & 13 & 3.17\\
+Skeptical prior, calibrated & Search for the threshold, then the cutoff & 16 & 13 & 3.22\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+These formulas are simple because the prior and the approximate distribution
+of the score are both normal. A posterior based on the full partial likelihood
+would generally need numerical integration at each look. We did not measure
+that cost.
+
 \subsection{Scenarios and checks}\label{scenarios-and-checks}
 
 Each trial has 300 patients. Allocation is 1:1 or one control to three
@@ -489,7 +576,7 @@ We applied the usual normal-theory spending boundary, with variance \(vd\), to
 the exact distribution. With a look at every event the type I error was
 0.0256 for 1:1
 allocation and
-0.0271 for 1:3.
+0.0272 for 1:3.
 The nominal value is 0.025. For trials of this size the approximation is
 therefore already close. The exact method guarantees the error rate, but it
 does not greatly change it. We also examined the first half of the trial,
@@ -510,7 +597,7 @@ We next compared efficacy rules with the same maximum number of events and
 no futility rule (Table \ref{tab:same}). The spending rules had type I error
 of at most 0.025. The Bayesian threshold of 0.99 did not control it when
 the prior was flat. With a look at every event the error was
-0.078 for 1:1 allocation and
+0.079 for 1:1 allocation and
 0.144 for 1:3. Starting at event
 20 lowered these to 0.053 and
 0.065. The same threshold
@@ -529,22 +616,22 @@ Allocation & Rule & Error & Power & Events, HR 0.5 & Events, HR 1\\
 1:1 & One analysis & 0.025 & 0.903 & 91.0 & 91.0\\
 1:1 & Alpha spending, 5 looks & 0.025 & 0.897 & 68.1 & 90.7\\
 1:1 & Alpha spending, 20 looks & 0.025 & 0.890 & 62.7 & 90.6\\
-1:1 & Alpha spending, every event & 0.025 & 0.888 & 61.5 & 90.5\\
-1:1 & Flat prior, 0.99 & 0.078 & 0.901 & 39.9 & 86.0\\
-1:1 & Flat prior, 0.99, from event 20 & 0.053 & 0.895 & 45.0 & 88.3\\
-1:1 & Flat prior, calibrated & 0.025 & 0.793 & 53.7 & 89.6\\
-1:1 & Skeptical prior, 0.99 & 0.010 & 0.775 & 63.5 & 90.7\\
-1:1 & Skeptical prior, 0.99, from event 20 & 0.010 & 0.775 & 63.5 & 90.7\\
-1:1 & Skeptical prior, calibrated & 0.025 & 0.863 & 55.3 & 90.2\\
+1:1 & Alpha spending, every event & 0.025 & 0.888 & 61.4 & 90.5\\
+1:1 & Flat prior, 0.99 & 0.079 & 0.901 & 39.8 & 86.0\\
+1:1 & Flat prior, 0.99, from event 20 & 0.053 & 0.895 & 44.9 & 88.3\\
+1:1 & Flat prior, calibrated & 0.025 & 0.793 & 53.6 & 89.6\\
+1:1 & Skeptical prior, 0.99 & 0.010 & 0.776 & 63.3 & 90.7\\
+1:1 & Skeptical prior, 0.99, from event 20 & 0.010 & 0.776 & 63.4 & 90.7\\
+1:1 & Skeptical prior, calibrated & 0.025 & 0.862 & 55.2 & 90.2\\
 1:1 & Skeptical prior, calibrated, 20 looks & 0.025 & 0.869 & 56.6 & 90.2\\
 1:3 & One analysis & 0.025 & 0.904 & 105.0 & 105.0\\
 1:3 & Alpha spending, 5 looks & 0.025 & 0.899 & 77.2 & 104.7\\
 1:3 & Alpha spending, 20 looks & 0.025 & 0.895 & 70.7 & 104.5\\
-1:3 & Alpha spending, every event & 0.025 & 0.894 & 69.0 & 104.4\\
-1:3 & Flat prior, 0.99 & 0.144 & 0.924 & 35.9 & 92.3\\
+1:3 & Alpha spending, every event & 0.025 & 0.894 & 68.9 & 104.4\\
+1:3 & Flat prior, 0.99 & 0.144 & 0.924 & 35.8 & 92.3\\
 1:3 & Flat prior, 0.99, from event 20 & 0.065 & 0.912 & 46.2 & 100.9\\
-1:3 & Flat prior, calibrated & 0.025 & 0.759 & 60.5 & 103.0\\
-1:3 & Skeptical prior, 0.99 & 0.011 & 0.788 & 69.5 & 104.6\\
+1:3 & Flat prior, calibrated & 0.025 & 0.759 & 60.4 & 103.0\\
+1:3 & Skeptical prior, 0.99 & 0.011 & 0.788 & 69.4 & 104.6\\
 1:3 & Skeptical prior, 0.99, from event 20 & 0.011 & 0.788 & 69.5 & 104.6\\
 1:3 & Skeptical prior, calibrated & 0.025 & 0.869 & 60.3 & 104.0\\
 1:3 & Skeptical prior, calibrated, 20 looks & 0.025 & 0.872 & 61.8 & 104.0\\
@@ -643,13 +730,13 @@ Allocation & Futility & Rule & 1 & 0.8 & 0.65 & 0.5 & 0.35\\
 1:1 & Yes & Skeptical prior, calibrated, 20 looks & 55.5 & 71.1 & 74.0 & 58.6 & 38.4\\
 1:3 & No & Alpha spending, 20 looks & 107.5 & 104.0 & 93.7 & 71.9 & 48.5\\
 1:3 & No & Alpha spending, every event & 108.4 & 104.6 & 93.4 & 70.5 & 46.6\\
-1:3 & No & Flat prior, calibrated & 157.8 & 148.6 & 122.7 & 71.0 & 30.2\\
-1:3 & No & Skeptical prior, calibrated & 116.8 & 110.7 & 94.2 & 63.3 & 35.6\\
+1:3 & No & Flat prior, calibrated & 157.8 & 148.6 & 122.6 & 71.0 & 30.2\\
+1:3 & No & Skeptical prior, calibrated & 116.8 & 110.7 & 94.1 & 63.3 & 35.6\\
 1:3 & No & Skeptical prior, calibrated, 20 looks & 115.9 & 110.2 & 94.6 & 65.0 & 37.7\\
 1:3 & Yes & Alpha spending, 20 looks & 65.8 & 80.5 & 85.3 & 71.5 & 49.0\\
 1:3 & Yes & Alpha spending, every event & 64.0 & 78.8 & 83.6 & 69.5 & 46.8\\
-1:3 & Yes & Flat prior, calibrated & 135.5 & 139.0 & 120.0 & 70.9 & 30.2\\
-1:3 & Yes & Skeptical prior, calibrated & 99.9 & 103.2 & 92.0 & 63.2 & 35.6\\
+1:3 & Yes & Flat prior, calibrated & 135.5 & 139.0 & 120.0 & 70.8 & 30.2\\
+1:3 & Yes & Skeptical prior, calibrated & 100.0 & 103.3 & 92.0 & 63.1 & 35.6\\
 1:3 & Yes & Skeptical prior, calibrated, 20 looks & 68.4 & 84.0 & 85.2 & 64.1 & 37.8\\
 \bottomrule
 \end{tabular}
@@ -695,8 +782,8 @@ Allocation & Rule & Maximum & Power & Events, HR 0.5 & Events, HR 1\\
 1:3 & Alpha spending, 5 looks & 108 & 0.903 & 77.8 & 72.0\\
 1:3 & Alpha spending, 20 looks & 110 & 0.903 & 71.5 & 65.8\\
 1:3 & Alpha spending, every event & 110 & 0.902 & 69.5 & 64.0\\
-1:3 & Flat prior, calibrated & 161 & 0.902 & 70.9 & 135.5\\
-1:3 & Skeptical prior, calibrated & 118 & 0.902 & 63.2 & 99.9\\
+1:3 & Flat prior, calibrated & 161 & 0.902 & 70.8 & 135.5\\
+1:3 & Skeptical prior, calibrated & 118 & 0.902 & 63.1 & 100.0\\
 1:3 & Skeptical prior, calibrated, 20 looks & 118 & 0.902 & 64.1 & 68.4\\
 \bottomrule
 \end{tabular}
@@ -710,7 +797,7 @@ standard errors. The posterior
 from the Cox partial likelihood gave similar results to the normal
 approximation. With the threshold chosen for the skeptical prior, its type I
 error for 1:1 allocation was
-0.0252 (standard error
+0.0249 (standard error
 0.0008). For 1:3 allocation it was
 0.0220 (standard error
 0.0007).
@@ -721,8 +808,8 @@ estimate is infinite when all events are in one group. For 1:1 allocation and
 no futility rule, the median was
 \(-0.694\) with one analysis and
 \(-0.743\) with alpha spending at every
-event. It was \(-0.769\) with the
-skeptical rule and \(-0.831\) with the
+event. It was \(-0.774\) with the
+skeptical rule and \(-0.814\) with the
 flat rule. An infinite estimate occurred in
 3.6 percent of trials with the flat rule
 and 0.24 percent with the

@@ -20,3 +20,5 @@
 | `report-2026-12-29-1110-6e4d4b4-wip.pdf` | `~/prj/res/20-sequential-analysis/sequentialanalysis/analysis/report/report.Rmd` | `6e4d4b4-wip` | 2026-12-29 11:10 PST |
 | `report-2026-12-29-1114-6e4d4b4-wip.pdf` | `~/prj/res/20-sequential-analysis/sequentialanalysis/analysis/report/report.Rmd` | `6e4d4b4-wip` | 2026-12-29 11:14 PST |
 | `report-2026-12-29-1114-6e4d4b4-wip.pdf` | `~/prj/res/20-sequential-analysis/sequentialanalysis/analysis/report/report.Rmd` | `6e4d4b4-wip` | 2026-12-29 11:14 PST |
+| `report-2026-12-29-1243-3f12292-wip.pdf` | `~/prj/res/20-sequential-analysis/sequentialanalysis/analysis/report/report.Rmd` | `3f12292-wip` | 2026-12-29 12:43 PST |
+| `report-2026-12-29-1247-3f12292-wip.pdf` | `~/prj/res/20-sequential-analysis/sequentialanalysis/analysis/report/report.Rmd` | `3f12292-wip` | 2026-12-29 12:47 PST |

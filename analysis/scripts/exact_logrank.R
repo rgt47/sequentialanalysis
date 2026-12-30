@@ -17,7 +17,10 @@ of_spend <- function(t, alpha) {
 
 look_events <- function(k, d_max) {
   look <- logical(d_max)
-  look[unique(ceiling(seq_len(k) / k * d_max))] <- TRUE
+  # Multiply before dividing: i / k * d_max can round above an integer,
+  # and ceiling() then skips that event.
+  look[ceiling(seq_len(k) * d_max / k)] <- TRUE
+  stopifnot(length(look) == d_max, sum(look) == k)
   look
 }
 

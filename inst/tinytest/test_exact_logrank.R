@@ -55,3 +55,25 @@ if (requireNamespace('survival', quietly = TRUE)) {
   expect_equal(u, (f$obs - f$exp)[2], tolerance = 1e-8,
     info = 'score matches survdiff')
 }
+
+# Closed-form futility boundary against the predictive probability found
+# by integrating over the posterior for the treatment effect.
+sd0 <- log(2) / qnorm(0.975)
+b <- design_bayes(150, 150, 91, sd0, 0.99, 0.05)
+for (d in c(20, 45, 80)) {
+  prec <- 1 / sd0^2 + d / 4
+  left <- (91 - d) / 4
+  pp <- integrate(function(x) {
+    dnorm(x, b$fut[d] / prec, 1 / sqrt(prec)) *
+      pnorm(b$eff[91], b$fut[d] + x * left, sqrt(left), lower.tail = FALSE)
+  }, -8, 8, rel.tol = 1e-10, subdivisions = 1000)$value
+  expect_equal(pp, 0.05, tolerance = 1e-6,
+    info = 'futility boundary has predictive probability 0.05')
+}
+
+# A look at every event must include every event. Rounding once skipped
+# some of them, for example event 25 of 91.
+expect_true(all(vapply(50:240, function(d) all(look_events(d, d)),
+  logical(1))), info = 'no event is skipped when every event is a look')
+expect_equal(which(look_events(5, 91)), c(19, 37, 55, 73, 91),
+  info = 'five looks are placed at the rounded-up fractions')
